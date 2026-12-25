@@ -140,6 +140,20 @@ GitHub 上「最火」有两类仓库，量级差 3 倍以上，必须区分：
   用于「最火的 Python 库」「最火的 Go 库」。
 - `--scope auto`（默认）：按搜索词自动判断（库/框架类 → library，skill 类 → skill）。
 
+**主题榜自动识别**
+
+说「X 相关的仓库」「X 生态的项目」即可，内置 32 个主题登记表：
+
+| 类别 | 主题 |
+|---|---|
+| AI 生态 | claude、anthropic、openai、chatgpt、langchain、llm、rag、agents、mcp、prompt |
+| 语言 | rust、python、golang、typescript |
+| 前端 | react、vue、svelte、remix、nextjs、tailwind |
+| 基础设施 | docker、kubernetes、postgres、vercel、supabase、electron、neovim、playwright、fastapi、flask、pytorch、tensorflow |
+
+支持中文别名：「提示词工程」→ prompt、「大模型」→ llm、「智能体」→ agents、
+「容器」→ docker、「云原生」→ kubernetes、「前端框架」→ react。
+
 **主题筛选 `--must-mention`**
 
 用于「claude 相关的仓库」这类需求：仓库名或描述必须包含指定关键词。

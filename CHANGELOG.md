@@ -17,6 +17,13 @@
 ## [0.2.0] — 2026-12-25
 
 ### 新增
+- **主题榜自动识别**：内置 32 个主题的登记表（claude / openai / rust / react /
+  mcp / tailwind / fastapi / remix / electron / docker / kubernetes …），
+  说「X 相关的仓库」「X 生态的项目」即可自动走 topic 搜索 + 关键词过滤。
+  支持中文别名（「提示词工程」→ prompt、「大模型」→ llm、「智能体」→ agents）。
+- **编程语言 / 生态主题分类规则**（12 类）：编辑器 IDE / 前端框架 / 后端服务端 /
+  数据库 / 容器云原生 / 桌面应用 / AI-LLM / 终端 CLI / 编程语言 / 安全 /
+  学习资源 / 开发工具，含对应配色。
 - **`--must-mention` 主题关键词过滤**：仓库名或描述必须包含指定关键词
   （逗号分隔，忽略大小写）。用于「claude 相关的仓库」这类主题筛选。
   关键设计：**只看名称与描述，不看 topics** —— 否则 AutoGPT、dify 这类
@@ -25,7 +32,8 @@
   模型网关代理 / 提示词逆向 / 技能包 / 聊天客户端 / 开发实践，
   含对应配色。规则按「越具体越靠前」排序，避免被泛化关键词抢走。
 - **`--workers` 并发参数**：目录信息补齐改为并发查询，默认 8、上限 16。
-- **端到端测试** `tests/test_e2e.py`：64 项断言，覆盖解析、口径判定、分类、
+- **端到端测试** `tests/test_e2e.py`：82 项断言，覆盖解析、口径判定、分类、
+  主题识别、品牌标识素材、三套模板渲染、SVG 内容完整性、实时抓取正确性。
   品牌标识素材、三套模板渲染、SVG 内容完整性、实时抓取正确性。
   不依赖 pytest，纯标准库，`--offline` 可跳过联网部分。
 - **GitHub Actions CI**：`.github/workflows/ci.yml` 两个 job
@@ -52,6 +60,14 @@
   因此并发不会加剧 502；仍限制并发上限 16 以避免 secondary rate limit。
 
 ### 修复
+- **主题榜会误收无关项目**：`topic:cursor` 在 GitHub 上被泛化成「AI 编辑器」，
+  真正的 Cursor 项目（闭源商业产品，GitHub 无官方仓库）排不进前 20，
+  而一堆 AI agent 项目挂着该标签。已把 cursor / vscode 从主题表移除，
+  并为每个主题标注搜索策略（topic / keyword）。
+- **topic 名错误**：`topic:next.js` 实际命中 0，已改为 `topic:nextjs`。
+- **库类需求被误判为主题榜**：「最火的 Python 库」应走 library 口径。
+  判定规则收紧为「query 以库/框架类词结尾」，
+  这样「react 生态的库」（说的是生态）仍走主题榜。
 - **GraphQL 组合查询触发 502**：主查询原本携带 4 个 `object(expression:)` 字段
   与 30 个仓库，会稳定触发 GitHub 侧 502（负载过重）。
   已拆为「主查询不带 object + `enrich_dirs()` 逐仓库补齐」两步。

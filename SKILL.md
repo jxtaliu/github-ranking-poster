@@ -160,6 +160,31 @@ python render_poster.py --data <数据快照.json> --template c \
 - **认证**：脚本依次尝试 `GITHUB_TOKEN` 环境变量 → `gh auth token` → 匿名。
   没登录会直接失败，此时提示用户执行 `gh auth login`。
 
+## 主题榜自动识别
+
+内置 32 个主题的登记表（`parse_intent.py` 的 `THEME_REGISTRY`）。
+用户说「X 相关的仓库」「X 生态的项目」时，自动改用 topic 搜索 + 关键词过滤：
+
+```bash
+python make_poster.py "最火的 rust 项目 top 10" --outdir ./output
+```
+
+**支持中文别名**：「提示词工程」→ prompt、「大模型」→ llm、「智能体」→ agents、
+「容器」→ docker、「云原生」→ kubernetes、「前端框架」→ react。
+
+**每个主题标注搜索策略**，因为不同主题在 GitHub 上的标签质量差别很大：
+- `topic` 策略（多数主题）：`topic:xxx` + `must-mention` 过滤
+- 泛化严重的 topic 已从表里移除（如 `topic:cursor` 被当成「AI 编辑器」）
+
+**故意不收录的主题**：cursor、vscode —— 两者本体都是闭源商业产品，
+GitHub 上没有有意义的官方仓库，搜出来的只会是第三方集成与噪音。
+
+**库类需求不走主题榜**：「最火的 Python 库」应走 library 口径。
+判定规则是「query 以库/框架类词结尾」，这样「react 生态的库」（说的是生态）
+仍走主题榜。
+
+---
+
 ## 统计口径
 
 - **`skill` 严格口径**：排除技能合集/框架库、精选列表（awesome-*）、教程书籍型、无技能特征的仓库。

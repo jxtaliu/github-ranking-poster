@@ -50,6 +50,129 @@ STYLE_TOKENS = list(STYLE_WORDS.keys()) + [
     "卡片风格", "编辑器风格",
 ]
 
+# ---------------- 主题榜识别 ----------------
+# 「X 相关的仓库」「X 生态的项目」这类需求，要用主题过滤而不是关键词搜。
+#
+# 策略说明：不同主题在 GitHub 上的标签质量差别很大，不能一刀切用 topic：
+#   - topic 干净的（claude、rust、react…）用 topic 搜索 + must-mention 过滤
+#   - topic 被污染的（cursor 被泛化成「AI 编辑器」）改用关键词搜 in:name/description
+#   - 主题本身就是某个产品（cursor、vscode）用 product 策略，直接搜名字
+#
+# 格式：主题 -> (搜索策略, 搜索词, 必须提及的关键词, 中文标签)
+THEME_REGISTRY = {
+    # —— topic 质量好的：走 topic + must-mention ——
+    "claude":      ("topic", "topic:claude",      ["claude", "anthropic"], "Claude"),
+    "anthropic":   ("topic", "topic:anthropic",   ["anthropic", "claude"], "Anthropic"),
+    "openai":      ("topic", "topic:openai",      ["openai"], "OpenAI"),
+    "chatgpt":     ("topic", "topic:chatgpt",     ["chatgpt", "openai"], "ChatGPT"),
+    "langchain":   ("topic", "topic:langchain",   ["langchain"], "LangChain"),
+    "llm":         ("topic", "topic:llm",         ["llm", "language model"], "LLM"),
+    "rag":         ("topic", "topic:rag",         ["rag", "retrieval"], "RAG"),
+    "agents":      ("topic", "topic:ai-agents",   ["agent"], "Agent"),
+    "mcp":         ("topic", "topic:mcp",         ["mcp", "model context protocol"], "MCP"),
+    "neovim":      ("topic", "topic:neovim",      ["neovim", "nvim"], "Neovim"),
+    "rust":        ("topic", "topic:rust",        ["rust"], "Rust"),
+    "python":      ("topic", "topic:python",      ["python"], "Python"),
+    "golang":      ("topic", "topic:go",          ["golang"], "Go"),
+    "typescript":  ("topic", "topic:typescript",  ["typescript"], "TypeScript"),
+    "react":       ("topic", "topic:react",       ["react"], "React"),
+    "vue":         ("topic", "topic:vue",         ["vue"], "Vue"),
+    "svelte":      ("topic", "topic:svelte",      ["svelte"], "Svelte"),
+    "remix":       ("topic", "topic:remix",       ["remix"], "Remix"),
+    "fastapi":     ("topic", "topic:fastapi",     ["fastapi"], "FastAPI"),
+    "flask":       ("topic", "topic:flask",       ["flask"], "Flask"),
+    "tailwind":    ("topic", "topic:tailwindcss", ["tailwind"], "Tailwind CSS"),
+    "electron":    ("topic", "topic:electron",    ["electron"], "Electron"),
+    "prompt":      ("topic", "topic:prompt-engineering", ["prompt"], "提示词工程"),
+    "docker":      ("topic", "topic:docker",      ["docker"], "Docker"),
+    "kubernetes":  ("topic", "topic:kubernetes",  ["kubernetes", "k8s"], "Kubernetes"),
+    "postgres":    ("topic", "topic:postgresql",  ["postgres"], "PostgreSQL"),
+    "tensorflow":  ("topic", "topic:tensorflow",  ["tensorflow"], "TensorFlow"),
+    "pytorch":     ("topic", "topic:pytorch",     ["pytorch"], "PyTorch"),
+    "playwright":  ("topic", "topic:playwright",  ["playwright"], "Playwright"),
+    "supabase":    ("topic", "topic:supabase",    ["supabase"], "Supabase"),
+    "vercel":      ("topic", "topic:vercel",      ["vercel"], "Vercel"),
+    "nextjs":      ("topic", "topic:nextjs",      ["next.js", "nextjs"], "Next.js"),
+    # —— 注意：有些知名产品故意不收录 ——
+    # cursor：Cursor 编辑器是闭源商业产品，GitHub 上没有官方仓库。
+    #   搜 "cursor" 命中的是「光标」语义（vim-multiple-cursors）和各种第三方集成，
+    #   topic:cursor 也被泛化成「AI 编辑器」。做这种榜单只会给出误导性结果，故不收录。
+    # vscode：VS Code 本体是闭源的 microsoft/vscode（仓库里只有构建脚本），
+    #   按描述过滤会把一堆第三方插件顶上来，同样误导，故不收录。
+}
+
+# 中文别名 -> 主题键。用户说中文时也能命中主题表。
+THEME_ALIASES = {
+    "提示词": "prompt", "提示工程": "prompt", "prompt": "prompt",
+    "大模型": "llm", "语言模型": "llm",
+    "智能体": "agents", "代理": "agents",
+    "码农": "vscode", "编辑器": "vscode",
+    "脚手架": "remix", "全栈": "remix",
+    "容器": "docker", "云原生": "kubernetes",
+    "数据库": "postgres",
+    "爬虫": "playwright", "浏览器自动化": "playwright",
+    "深度学习": "pytorch", "机器学习": "pytorch",
+    "前端框架": "react", "组件库": "react",
+    "桌面应用": "electron", "跨平台": "electron",
+    "命令行": "neovim", "终端": "neovim",
+    "原子样式": "tailwind",
+    "类型检查": "typescript", "类型系统": "typescript",
+}
+
+
+def _match_theme_key(q):
+    """在 query 里找主题键，支持中文别名。返回 (key, 命中长度) 或 (None, 0)。"""
+    best = None
+    best_len = 0
+    # 先查主题表本身（取最长匹配）
+    for key in sorted(THEME_REGISTRY.keys(), key=len, reverse=True):
+        if key in q and len(key) > best_len:
+            best, best_len = key, len(key)
+    # 再查中文别名
+    for alias, key in sorted(THEME_ALIASES.items(), key=lambda kv: len(kv[0]), reverse=True):
+        if alias in q and len(alias) > best_len and key in THEME_REGISTRY:
+            best, best_len = key, len(alias)
+    return best, best_len
+
+
+# 判定「这是主题榜需求」的信号词
+THEME_INTENT_WORDS = ["相关", "生态", "有关", "主题", "相关项目", "相关仓库", "相关工具"]
+
+
+def detect_theme(text, query):
+    """识别主题榜意图。
+
+    返回 dict: {topic, must_mention, label} 或 None。
+
+    判定逻辑：
+      1. query 里的词能命中 THEME_REGISTRY 的某个主题键
+      2. 且句子里出现「相关/生态」这类主题意图词，或 query 本身就是纯主题词
+    """
+    q = (query or "").lower().strip()
+    # 命中主题表或中文别名（取最长匹配，避免 claude 抢 anthropic）
+    hit, _ = _match_theme_key(q)
+    if not hit:
+        return None
+    # 是否为主题意图
+    low = text.lower()
+    intent = any(w in low for w in THEME_INTENT_WORDS)
+    # query 几乎就是主题词本身时也算主题榜（"最火的 claude 项目" -> query="claude 项目"）
+    # 中文别名场景：query 里含别名 + 少量修饰词也算
+    alias_hit = any(a in q for a, k in THEME_ALIASES.items() if k == hit)
+    pure = (q == hit or q == THEME_REGISTRY[hit][3].lower()
+            or re.fullmatch(rf"{re.escape(hit)}\s*\S{{0,4}}", q) is not None
+            or (alias_hit and len(q) <= len(hit) + 6))
+    if not (intent or pure):
+        return None
+    # 「X 库 / X 框架」这类要走 library 口径，不走主题榜。
+    # 要求 query 以库/框架类词结尾 —— "react 生态的库"说的是生态，不是库清单。
+    if re.search(r"(库|框架|library|framework|package|sdk)s?$", q, re.I):
+        return None
+    strategy, search, must, label = THEME_REGISTRY[hit]
+    return {"key": hit, "strategy": strategy, "topic": search,
+            "must_mention": must, "label": label}
+
+
 
 def parse_limit(text):
     """抽取数量：'十个' / '10个' / 'top 10' / '前 5'"""
@@ -179,6 +302,25 @@ def parse(text):
     aspect = parse_aspect(text)
     query = parse_query(text)
     t1, t2 = parse_title(text, limit)
+    theme = detect_theme(text, query)
+
+    # query 抽取失败时，用主题表反查（中文主题词常被 query 正则漏掉）
+    if not theme:
+        hit, _ = _match_theme_key(text.lower())
+        if hit:
+            strategy, search, must, label = THEME_REGISTRY[hit]
+            # 库/框架类需求要走 library 口径，不走主题榜。
+            # 判定：query 末尾是「库/框架」类词，或 query 含 library/framework。
+            # 「react 生态的库」说的是生态不是库清单，所以要求 query 以库/框架结尾。
+            lib_tail = re.search(r"(库|框架|library|framework|package|sdk)s?$",
+                                 (query or "").lower(), re.I)
+            if not lib_tail:
+                if any(w in text for w in THEME_INTENT_WORDS) or \
+                   re.search(rf"{re.escape(hit)}", text, re.I):
+                    theme = {"key": hit, "strategy": strategy, "topic": search,
+                             "must_mention": must, "label": label}
+                    # 注意：不要覆盖 query —— 原 query 可能是更精确的
+                    # 组合词（如 "python 机器学习库"），主流程会按 theme 自行取 topic。
 
     result = {
         "query": query,
@@ -189,6 +331,11 @@ def parse(text):
         "title_hint": t1,
         "raw": text,
         "confidence": "high" if (template or aspect or t1) else "medium",
+        # 主题榜信息（有值时应改用 topic 搜索 + must-mention 过滤）
+        "theme": theme["key"] if theme else "",
+        "theme_topic": theme["topic"] if theme else "",
+        "theme_must_mention": ",".join(theme["must_mention"]) if theme else "",
+        "theme_label": theme["label"] if theme else "",
     }
     return result
 

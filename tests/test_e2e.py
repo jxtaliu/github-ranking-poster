@@ -81,6 +81,56 @@ def test_auto_scope():
         check(f"scope: {text[:20]}", got == want, f"得到 {got!r}，期望 {want!r}")
 
 
+def test_theme_detect():
+    print("\n[4b] 主题榜识别")
+    from parse_intent import parse, THEME_REGISTRY
+
+    # 应识别为主题榜
+    theme_cases = [
+        ("抓取 claude 相关的10个热门仓库", "claude"),
+        ("openai 相关的仓库", "openai"),
+        ("最火的 rust 项目", "rust"),
+        ("react 生态的库", "react"),
+        ("langchain 相关的项目", "langchain"),
+        ("最火的 MCP 服务器 top 10", "mcp"),
+        ("tailwind 相关的项目", "tailwind"),
+        ("fastapi 相关项目", "fastapi"),
+        ("提示词工程相关的仓库", "prompt"),
+        ("大模型相关的项目", "llm"),
+        ("智能体生态的工具", "agents"),
+        ("最火的容器项目", "docker"),
+        ("最火的 remix 项目", "remix"),
+        ("electron 相关的仓库", "electron"),
+    ]
+    for text, want in theme_cases:
+        r = parse(text)
+        check(f"主题: {text[:18]}", r["theme"] == want,
+              f"得到 {r['theme']!r}，期望 {want!r}")
+
+    # 不应走主题榜
+    not_theme = [
+        "最火的 Python 库",              # 走 library 口径
+        "生成一个深色风格的 Python 库排行榜，横向的",
+        "做一张 GitHub 上最火的十个 Skill 的图",  # 走 skill 口径
+        "来 15 个最火的 AI 工具榜单，用卡片风格",
+        "最火的 cursor 项目 top 15",      # 闭源产品，故意不收录
+        "最火的 vscode 插件",
+    ]
+    for text in not_theme:
+        r = parse(text)
+        check(f"非主题: {text[:18]}", r["theme"] == "",
+              f"误判为 {r['theme']!r}")
+
+    # 主题表完整性
+    check("主题表非空", len(THEME_REGISTRY) >= 20, f"只有 {len(THEME_REGISTRY)} 个")
+    for k, v in THEME_REGISTRY.items():
+        if len(v) != 4:
+            check(f"主题 {k} 结构完整", False, f"元组长度 {len(v)}")
+            break
+    else:
+        check("主题表结构完整", True)
+
+
 def test_slug():
     print("\n[4] 目录名生成")
     from make_poster import slugify, extract_topic_key
@@ -254,6 +304,7 @@ def main():
     test_modules_importable()
     test_parse_intent()
     test_auto_scope()
+    test_theme_detect()
     test_slug()
     test_classify()
     test_tag_guess()

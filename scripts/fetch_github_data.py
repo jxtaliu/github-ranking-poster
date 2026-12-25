@@ -431,6 +431,48 @@ AGENT_TAG_RULES = [
 ]
 
 
+# 编程语言 / 生态主题专用分类（主题榜用）
+TECH_TAG_RULES = [
+    ("编辑器 / IDE", ["ide", "editor", "vscode", "neovim", "vim", "emacs",
+                      "jetbrains", "intellij", "cursor", "zed editor"]),
+    ("前端框架", ["react", "vue", "angular", "svelte", "solid", "preact",
+                  "next.js", "nuxt", "remix", "astro", "tailwind", "component library"]),
+    ("后端 / 服务端", ["api", "server", "backend", "microservice", "rest",
+                       "graphql", "grpc", "fastapi", "flask", "django", "express",
+                       "spring", "rails", "framework for building"]),
+    ("数据库", ["database", "postgres", "mysql", "sqlite", "mongodb", "redis",
+                "clickhouse", "duckdb", "orm", "sql", "vector database"]),
+    ("容器 / 云原生", ["docker", "kubernetes", "k8s", "container", "helm",
+                       "serverless", "cloud native", "terraform", "ansible"]),
+    ("桌面应用", ["desktop", "electron", "tauri", "gui", "cross-platform desktop"]),
+    ("AI / LLM", ["llm", "gpt", "claude", "gemini", "agent", "model",
+                  "inference", "prompt", "rag", "fine-tune", "embedding"]),
+    ("终端 / CLI", ["cli", "command line", "terminal", "shell", "tui", "prompt tool"]),
+    ("编程语言", ["rust", "golang", "go programming", "typescript", "python",
+                  "compiler", "language server", "wasm", "zig"]),
+    ("安全", ["security", "encryption", "vault", "secret", "auth", "authentication",
+              "firewall", "penetration", "2fa"]),
+    ("学习资源", ["tutorial", "guide", "learn", "course", "book", "roadmap",
+                  "cheatsheet", "best practice", "playbook"]),
+    ("开发工具", ["tool", "devtool", "scaffold", "generator", "template",
+                  "lint", "formatter", "bundler", "build tool"]),
+]
+
+
+def guess_tech_tag(repo):
+    """编程语言 / 生态主题专用分类。"""
+    blob = " ".join([
+        repo.get("name", ""),
+        repo.get("description") or "",
+        " ".join(repo.get("topics") or []),
+    ]).lower()
+    for tag, keys in TECH_TAG_RULES:
+        for k in keys:
+            if k in blob:
+                return tag
+    return "其他"
+
+
 def guess_agent_tag(repo):
     """Claude / Agent 生态专用分类。"""
     blob = " ".join([
@@ -522,6 +564,8 @@ def main():
                     help="skill=严格排除合集/教程/非技能；repo=通用仓库榜，只排除精选列表；"
                          "library=语言库榜单，额外要求主体语言匹配（Python 生态）")
     ap.add_argument("--keep-all", action="store_true", help="完全不过滤")
+    ap.add_argument("--theme-mode", choices=["tech", "agent"], default="tech",
+                    help="主题榜的分类规则：tech=编程语言/生态类；agent=AI Agent 生态类")
     ap.add_argument("--must-mention", default="",
                     help="仓库名或描述必须包含的关键词（逗号分隔，忽略大小写）。"
                          "用于「claude 相关的仓库」这类主题筛选。"
@@ -624,6 +668,11 @@ def main():
         with open(args.desc_file, encoding="utf-8") as f:
             descs = [l.strip() for l in f if l.strip()]
 
+    theme_mode = args.theme_mode
+    if must and any(k in args.must_mention.lower()
+                     for k in ("claude", "anthropic", "agent", "mcp", "llm", "prompt")):
+        theme_mode = "agent"
+
     items = []
     for i, r in enumerate(final):
         items.append({
@@ -638,7 +687,9 @@ def main():
             "desc_en": r["description"],
             "desc": descs[i] if i < len(descs) else "",
             "tag": (guess_lib_tag(r) if args.scope == "library"
-                    else (guess_agent_tag(r) if must else guess_tag(r))),
+                    else (guess_tech_tag(r) if theme_mode == "tech"
+                          else (guess_agent_tag(r) if (must and theme_mode == "agent")
+                                else guess_tag(r)))),
             "home": r["homepage"],
             "created": r["created_at"],
             "topics": r["topics"],

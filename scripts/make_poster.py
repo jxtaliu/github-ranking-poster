@@ -170,13 +170,31 @@ def main():
     tpl = args.template or intent["template"]
     scope = auto_scope(query, args.text) if args.scope == "auto" else args.scope
 
+    # 主题榜：命中主题表时改用 topic 搜索 + must-mention 过滤
+    theme = intent.get("theme") or ""
+    must_mention = args.must_mention
+    theme_strategy = ""
+    if theme and not args.query and not args.must_mention:
+        query = intent["theme_topic"]
+        must_mention = intent["theme_must_mention"]
+        scope = "repo"
+        theme_label = intent["theme_label"]
+        theme_strategy = intent.get("strategy", "topic")
+    else:
+        theme_label = ""
+
     templates = list(TPL_NAMES.keys()) if (args.all_templates or not tpl) else [tpl]
     if args.all_templates:
         templates = list(TPL_NAMES.keys())
 
     t1, t2 = build_titles(intent, limit)
+    if theme_label:
+        # 主题榜用主题名做标题更贴合
+        t1 = "GitHub 上全球"
+        t2 = f"最火的 {limit} 个 {theme_label} 仓库"
     scope_text = ("仅单一技能独立仓库" if scope == "skill"
-                  else "实时抓取 GitHub 仓库并按 Star 排序")
+                  else ("仓库名或描述直接提及 " + theme_label if theme_label
+                        else "实时抓取 GitHub 仓库并按 Star 排序"))
     # 目录名用「主题-数量」。优先取标题里的主题词（最贴近用户意图），
     # 其次用搜索词里的技术词。搜索词常含 GraphQL 语法，不能直接当目录名。
     topic_key = extract_topic_key(query, t1, t2)
@@ -185,7 +203,8 @@ def main():
     today = datetime.date.today().strftime("%Y%m%d")
     outdir = os.path.join(os.path.abspath(args.outdir), f"{today}-{slug}")
     os.makedirs(outdir, exist_ok=True)
-    print(f"· 解析: query={query!r} limit={limit} 画幅={width}x{height} 模板={templates} 口径={scope}")
+    print(f"· 解析: query={query!r} limit={limit} 画幅={width}x{height} 模板={templates} 口径={scope}"
+          + (f" 主题={theme}({theme_strategy})" if theme else ""))
     print(f"· 输出: {outdir}")
 
     # 2. 抓数据
@@ -196,8 +215,8 @@ def main():
     if scope == "library":
         cmd += ["--lang", args.lang]
     cmd += ["--workers", str(args.workers)]
-    if args.must_mention:
-        cmd += ["--must-mention", args.must_mention]
+    if must_mention:
+        cmd += ["--must-mention", must_mention]
     if args.desc_file:
         cmd += ["--desc-file", args.desc_file]
     if args.keep_bundles:
@@ -223,7 +242,7 @@ def main():
                             "--width", str(width), "--height", str(height),
                             "--title1", t1, "--title2", t2,
                             "--subtitle", f"{limit} 个项目 · 按 Star 实时降序",
-                            "--kicker", f"{query} 精选",
+                            "--kicker", f"{theme_label or query} 精选",
                             "--kicker-en", "MOST POPULAR",
                             "--scope", scope_text,
                             "--slug", slug]
@@ -241,7 +260,7 @@ def main():
                                    "--width", str(width), "--height", str(height),
                                    "--title1", t1, "--title2", t2,
                                    "--subtitle", f"{limit} 个项目 · 按 Star 实时降序",
-                                   "--kicker", f"{query} 精选",
+                                   "--kicker", f"{theme_label or query} 精选",
                                    "--kicker-en", "MOST POPULAR",
                                    "--scope", scope_text,
                                    "--slug", slug]
