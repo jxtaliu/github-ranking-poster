@@ -154,6 +154,8 @@ def main():
     ap.add_argument("--brand", default="大象AI Lab", help="品牌名")
     ap.add_argument("--lang", default="Python,Jupyter Notebook,IPython",
                     help="library 口径的主体语言白名单")
+    ap.add_argument("--workers", type=int, default=8,
+                    help="目录信息补齐的并发数，默认 8")
     ap.add_argument("--no-brand", action="store_true", help="不显示品牌标识")
     args = ap.parse_args()
 
@@ -191,6 +193,7 @@ def main():
            "--scope", scope]
     if scope == "library":
         cmd += ["--lang", args.lang]
+    cmd += ["--workers", str(args.workers)]
     if args.desc_file:
         cmd += ["--desc-file", args.desc_file]
     if args.keep_bundles:

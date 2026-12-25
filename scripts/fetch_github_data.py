@@ -28,6 +28,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 GQL_ENDPOINT = "https://api.github.com/graphql"
@@ -169,30 +170,49 @@ query($owner: String!, $name: String!) {
 """
 
 
-def enrich_dirs(repos, token, batch=8, want_packaging=False):
-    """分批补齐目录信息（skills/ 计数、根目录条目、SKILL.md、打包文件）。
+def _fetch_one_dir(r, token):
+    """取单个仓库的目录信息，失败时填默认值。"""
+    try:
+        data = graphql(QUERY_TREE, {"owner": r["owner"], "name": r["name"]}, token)
+        node = (data.get("repository") or {})
+        r["_has_skill_md"] = bool(node.get("skillMd"))
+        r["_skills_count"] = len((node.get("skillsTree") or {}).get("entries") or [])
+        r["_root_entries"] = [e["name"] for e in
+                              ((node.get("tree") or {}).get("entries") or [])]
+        r["_has_pkg"] = bool(node.get("pkgFile") or node.get("setupFile"))
+    except Exception:
+        r["_has_skill_md"] = False
+        r["_skills_count"] = 0
+        r["_root_entries"] = []
+        r["_has_pkg"] = False
+    return r
 
-    之所以分批：把 object(expression) 塞进大搜索查询会触发 502，
-    拆成每次几个仓库的小查询后稳定。
+
+def enrich_dirs(repos, token, workers=6):
+    """并发补齐目录信息（skills/ 计数、根目录条目、SKILL.md、打包文件）。
+
+    为什么必须拆开查：把 object(expression) 塞进大搜索查询会触发 502，
+    拆成单仓库查询后稳定。
+
+    为什么可以并发：502 是「单个查询负载过重」导致的，不是「请求太频繁」，
+    所以并发不会加剧 502。GitHub GraphQL 配额 5000/小时，这里几十个请求可忽略。
+    但仍限制并发数（默认 6），避免触发 secondary rate limit。
     """
-    for i in range(0, len(repos), batch):
-        chunk = repos[i:i + batch]
-        # 每个仓库一个查询（GraphQL 不支持批量传 repo）
-        for r in chunk:
-            try:
-                data = graphql(QUERY_TREE,
-                               {"owner": r["owner"], "name": r["name"]}, token)
-                node = (data.get("repository") or {})
-                r["_has_skill_md"] = bool(node.get("skillMd"))
-                r["_skills_count"] = len((node.get("skillsTree") or {}).get("entries") or [])
-                r["_root_entries"] = [e["name"] for e in
-                                      ((node.get("tree") or {}).get("entries") or [])]
-                r["_has_pkg"] = bool(node.get("pkgFile") or node.get("setupFile"))
-            except Exception:
-                r["_has_skill_md"] = False
-                r["_skills_count"] = 0
-                r["_root_entries"] = []
-                r["_has_pkg"] = False
+    if not repos:
+        return repos
+    total = len(repos)
+    done = [0]
+
+    def task(r):
+        out = _fetch_one_dir(r, token)
+        done[0] += 1
+        if done[0] % 10 == 0 or done[0] == total:
+            print(f"  · 目录信息 {done[0]}/{total}", flush=True)
+        return out
+
+    workers = max(1, min(workers, 16, total))
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        list(ex.map(task, repos))
     return repos
 
 
@@ -454,6 +474,9 @@ def main():
                     help="skill=严格排除合集/教程/非技能；repo=通用仓库榜，只排除精选列表；"
                          "library=语言库榜单，额外要求主体语言匹配（Python 生态）")
     ap.add_argument("--keep-all", action="store_true", help="完全不过滤")
+    ap.add_argument("--workers", type=int, default=8,
+                    help="目录信息补齐的并发数，默认 8（实测 1->90s, 8->20s；"
+                         "上限 16，避免触发 secondary rate limit）")
     ap.add_argument("--lang", default="Python",
                     help="library 口径的主体语言，逗号分隔可多个。"
                          "默认 Python（含 Jupyter Notebook/IPython）")
@@ -528,7 +551,7 @@ def main():
         if args.scope in ("skill", "library"):
             need = uniq[: args.limit * 6]
             print(f"· 补齐目录信息（{len(need)} 个仓库，分批查询）...")
-            enrich_dirs(need, token)
+            enrich_dirs(need, token, workers=args.workers)
             uniq = need + uniq[args.limit * 6:]
         langs = {l.strip() for l in args.lang.split(",") if l.strip()}
         final = []

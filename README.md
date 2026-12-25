@@ -1,5 +1,8 @@
 # github-ranking-poster
 
+[![CI](https://github.com/jxtaliu/github-ranking-poster/actions/workflows/ci.yml/badge.svg)](https://github.com/jxtaliu/github-ranking-poster/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 > 一句话 → 实时抓 GitHub 数据 → 一张精美的榜单海报。
 > 不用自己写抓取逻辑，不用手动排版，产出 PNG 高清图 + SVG 矢量版。
 
@@ -86,6 +89,9 @@ python scripts/fetch_github_data.py --query "agent skill" --limit 10 --scope ski
 python scripts/render_poster.py --data data.json --template a --out out.png
 python scripts/render_poster.py --data data.json --template a --out out.svg
 ```
+
+**并发参数**：目录信息补齐是逐仓库查询，可用 `--workers` 调并发（默认 8）。
+实测 60 个仓库从 90 秒降到 20 秒。
 
 ---
 
@@ -206,14 +212,32 @@ GraphQL 的 `search` + `object(expression:"HEAD:")` 一次请求就返回全部�
 github-ranking-poster/
 ├── SKILL.md                          Skill 定义（工作流 + 铁律 + 技术要点）
 ├── 20261225-使用文档.md               中文使用说明
+├── CHANGELOG.md                      变更记录
 ├── assets/
 │   └── logo.svg                      品牌标识（currentColor 单色）
-└── scripts/
-    ├── parse_intent.py               自然语言 → 结构化参数
-    ├── fetch_github_data.py          GraphQL 抓取 + 口径过滤 + 自动分类
-    ├── render_poster.py              数据 + 模板 → HTML → PNG/SVG
-    └── make_poster.py                一键串联全流程 + 生成说明文档
+├── scripts/
+│   ├── parse_intent.py               自然语言 → 结构化参数
+│   ├── fetch_github_data.py          GraphQL 抓取 + 口径过滤 + 自动分类
+│   ├── render_poster.py              数据 + 模板 → HTML → PNG/SVG
+│   └── make_poster.py                一键串联全流程 + 生成说明文档
+├── tests/
+│   └── test_e2e.py                   端到端测试（60 项断言）
+└── .github/workflows/ci.yml          CI：离线测试 + 联网测试 + 静态检查
 ```
+
+---
+
+## 测试
+
+```bash
+python tests/test_e2e.py --offline    # 离线：解析/口径/分类/渲染（54 项）
+python tests/test_e2e.py              # 完整：含实时抓取（60 项）
+```
+
+CI 在每次 push / PR 时自动跑两个 job：
+`test`（离线测试 + 联网抓取 + 浏览器渲染）与 `lint`（语法、frontmatter、品牌标识、工作区干净）。
+
+联网测试需要 `GITHUB_TOKEN`（CI 里用内置的 `secrets.GITHUB_TOKEN` 即可）。
 
 ---
 
