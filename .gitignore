@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 生成产物
+output/
+*.svg
+!assets/**/*.svg
+!docs/**/*.svg
+*.png
+!assets/**/*.png
+!docs/**/*.png
+
+# 数据快照
+data.json
+_snapshot.json
+
+# 测试与临时文件
+_grp_*/
+_tmp_*
+*.log
+.DS_Store
+Thumbs.db
