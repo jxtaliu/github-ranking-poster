@@ -156,6 +156,8 @@ def main():
                     help="library 口径的主体语言白名单")
     ap.add_argument("--workers", type=int, default=8,
                     help="目录信息补齐的并发数，默认 8")
+    ap.add_argument("--must-mention", default="",
+                    help="仓库名或描述必须包含的关键词（逗号分隔）")
     ap.add_argument("--no-brand", action="store_true", help="不显示品牌标识")
     args = ap.parse_args()
 
@@ -194,6 +196,8 @@ def main():
     if scope == "library":
         cmd += ["--lang", args.lang]
     cmd += ["--workers", str(args.workers)]
+    if args.must_mention:
+        cmd += ["--must-mention", args.must_mention]
     if args.desc_file:
         cmd += ["--desc-file", args.desc_file]
     if args.keep_bundles:

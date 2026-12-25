@@ -140,6 +140,18 @@ GitHub 上「最火」有两类仓库，量级差 3 倍以上，必须区分：
   用于「最火的 Python 库」「最火的 Go 库」。
 - `--scope auto`（默认）：按搜索词自动判断（库/框架类 → library，skill 类 → skill）。
 
+**主题筛选 `--must-mention`**
+
+用于「claude 相关的仓库」这类需求：仓库名或描述必须包含指定关键词。
+
+```bash
+python scripts/fetch_github_data.py --query "topic:claude" --limit 10 \
+    --scope repo --must-mention "claude,anthropic" --out data.json
+```
+
+关键设计：**只看名称与描述，不看 topics**。GitHub 的 topic 很宽泛——
+AutoGPT、dify 都打了 `claude` 标签但描述里根本没提 Claude，用 topics 判定会误收。
+
 **合集判定靠目录结构，不靠仓库名**——`skills/` 子目录数 ≥ 4 即判为合集。
 `andrej-karpathy-skills` 名字是复数但 `skills/` 只有 1 个，实为单一技能。
 

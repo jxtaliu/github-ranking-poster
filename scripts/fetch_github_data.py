@@ -302,7 +302,7 @@ APP_MARKERS = (
 )
 
 
-def classify(repo, scope, langs=None):
+def classify(repo, scope, langs=None, must_mention=None):
     """返回 (是否保留, 原因)。scope: skill | repo | library
 
     核心判据（GraphQL 一次取回，不额外发请求）：
@@ -318,6 +318,12 @@ def classify(repo, scope, langs=None):
         return False, "fork 仓库"
     if repo["is_archived"]:
         return False, "已归档"
+
+    # 主题关键词过滤：只看名称与描述，不看 topics
+    if must_mention:
+        ident = (repo.get("name", "") + " " + (repo.get("description") or "")).lower()
+        if not any(k.lower() in ident for k in must_mention):
+            return False, "未提及主题关键词"
 
     entries = set(repo["_root_entries"])
     topics = set(repo["topics"])
@@ -397,6 +403,48 @@ TAG_RULES = [
 ]
 
 
+# Claude / Agent 生态专用分类
+# 顺序即优先级：越具体的规则越靠前，避免被泛化关键词抢走
+AGENT_TAG_RULES = [
+    ("提示词 / 逆向", ["system prompt", "system_prompts", "prompt leak",
+                        "reverse engineer", "jailbreak", "prompt injection"]),
+    ("模型网关 / 代理", ["gateway", "router", "proxy", "multi-provider",
+                         "llm router", "api proxy", "free tier", "free access",
+                         "providers", "omniroute", "omniroute"]),
+    ("上下文 / 记忆", ["claude-mem", "persistent context", "cross-session",
+                       "across sessions", "context memory", "memory layer",
+                       "session memory", "context engineering", "knowledge graph",
+                       "recall system"]),
+    ("聊天客户端", ["chat assistant", "zero-config", "webui", "nextchat",
+                    "chatbot", "chat ui"]),
+    ("编码 Agent", ["claude code", "claude-code", "codex", "coding agent",
+                    "vibe coding", "code agent", "tmux", "ide"]),
+    ("技能包", ["agent skills", "marketingskills", "slash command", "skills",
+                "skill", "plugin"]),
+    ("Agent 框架", ["agent harness", "agent framework", "multi-agent", "multi agent",
+                    "agent memory", "agent orchestration",
+                    "agent orchestration", "autonomous agent", "agent team",
+                    "agent swarm", "agent platform", "agent runtime",
+                    "agent memory", "harness"]),
+    ("开发实践", ["best practice", "best practices", "guide", "tutorial",
+                  "learning", "learn", "from scratch", "playbook", "cheatsheet"]),
+]
+
+
+def guess_agent_tag(repo):
+    """Claude / Agent 生态专用分类。"""
+    blob = " ".join([
+        repo.get("name", ""),
+        repo.get("description") or "",
+        " ".join(repo.get("topics") or []),
+    ]).lower()
+    for tag, keys in AGENT_TAG_RULES:
+        for k in keys:
+            if k in blob:
+                return tag
+    return "其他"
+
+
 def guess_lib_tag(repo):
     """库榜单专用分类：按功能领域划分。"""
     blob = " ".join([
@@ -474,6 +522,11 @@ def main():
                     help="skill=严格排除合集/教程/非技能；repo=通用仓库榜，只排除精选列表；"
                          "library=语言库榜单，额外要求主体语言匹配（Python 生态）")
     ap.add_argument("--keep-all", action="store_true", help="完全不过滤")
+    ap.add_argument("--must-mention", default="",
+                    help="仓库名或描述必须包含的关键词（逗号分隔，忽略大小写）。"
+                         "用于「claude 相关的仓库」这类主题筛选。"
+                         "只看名称与描述，不看 topics —— 否则 AutoGPT/dify 这类"
+                         "仅因打了 claude topic 的项目会被误收进来")
     ap.add_argument("--workers", type=int, default=8,
                     help="目录信息补齐的并发数，默认 8（实测 1->90s, 8->20s；"
                          "上限 16，避免触发 secondary rate limit）")
@@ -543,6 +596,7 @@ def main():
     uniq.sort(key=lambda x: -x["stargazers_count"])
 
     # 过滤
+    must = [k.strip() for k in args.must_mention.split(",") if k.strip()]
     if args.keep_all:
         final = uniq[: args.limit]
     else:
@@ -556,7 +610,7 @@ def main():
         langs = {l.strip() for l in args.lang.split(",") if l.strip()}
         final = []
         for r in uniq:
-            ok, why = classify(r, args.scope, langs)
+            ok, why = classify(r, args.scope, langs, must)
             if ok:
                 final.append(r)
                 if len(final) >= args.limit:
@@ -583,7 +637,8 @@ def main():
             "lang": r["language"],
             "desc_en": r["description"],
             "desc": descs[i] if i < len(descs) else "",
-            "tag": (guess_lib_tag(r) if args.scope == "library" else guess_tag(r)),
+            "tag": (guess_lib_tag(r) if args.scope == "library"
+                    else (guess_agent_tag(r) if must else guess_tag(r))),
             "home": r["homepage"],
             "created": r["created_at"],
             "topics": r["topics"],

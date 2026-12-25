@@ -128,10 +128,22 @@ def test_classify():
     ok, _ = classify(repo(_skills_count=19), "repo")
     check("repo: 合集也保留", ok)
 
+    # 主题关键词过滤（只看名称与描述，不看 topics）
+    ok, why = classify(repo(name="claude-mem", description="memory layer"), "repo",
+                        must_mention=["claude", "anthropic"])
+    check("must-mention: 命中 claude => 保留", ok, why)
+    ok, why = classify(repo(name="dify", description="Build Agentic workflows",
+                             topics=["claude"]), "repo",
+                       must_mention=["claude", "anthropic"])
+    check("must-mention: 仅 topics 含 claude => 排除", not ok, why)
+    ok, _ = classify(repo(name="x", description="no keyword"), "repo",
+                     must_mention=["claude"])
+    check("must-mention: 无关键词 => 排除", not ok)
+
 
 def test_tag_guess():
     print("\n[6] 自动分类")
-    from fetch_github_data import guess_tag, guess_lib_tag
+    from fetch_github_data import guess_tag, guess_lib_tag, guess_agent_tag
 
     check("库分类: django => Web 框架",
           guess_lib_tag(dict(name="django", description="The Web framework",
@@ -142,6 +154,17 @@ def test_tag_guess():
     check("通用分类: humanizer => 写作",
           guess_tag(dict(name="humanizer", description="removes AI writing",
                          topics=[])) == "写作")
+    check("Agent 分类: claude-mem => 上下文/记忆",
+          guess_agent_tag(dict(name="claude-mem",
+                               description="Persistent Context Across Sessions",
+                               topics=[])) == "上下文 / 记忆")
+    check("Agent 分类: OmniRoute => 模型网关/代理",
+          guess_agent_tag(dict(name="OmniRoute", description="541 providers",
+                               topics=[])) == "模型网关 / 代理")
+    check("Agent 分类: system prompts => 提示词/逆向",
+          guess_agent_tag(dict(name="system_prompts_leaks",
+                               description="Leaked system prompts", topics=[]))
+          == "提示词 / 逆向")
 
 
 def test_logo_asset():
