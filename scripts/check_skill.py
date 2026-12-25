@@ -93,25 +93,39 @@ def check_logo():
 
 
 def check_layout():
+    """检查目录结构。
+
+    运行时必需 = 技能能工作的最小集合，缺失即失败。
+    仓库级文件 = README/CHANGELOG/LICENSE/tests/CI，
+    在本地安装副本（~/.workbuddy/skills/...）里可能不存在，只告警不失败。
+    """
     print("[3] 目录结构")
-    required = [
+    runtime_required = [
         "SKILL.md",
-        "README.md",
-        "CHANGELOG.md",
-        "LICENSE",
         "assets/logo.svg",
         "scripts/parse_intent.py",
         "scripts/fetch_github_data.py",
         "scripts/render_poster.py",
         "scripts/make_poster.py",
+    ]
+    repo_only = [
+        "README.md",
+        "CHANGELOG.md",
+        "LICENSE",
         "tests/test_e2e.py",
         ".github/workflows/ci.yml",
     ]
-    for rel in required:
+    for rel in runtime_required:
         if (ROOT / rel).exists():
             ok(f"{rel}")
         else:
-            fail(f"缺少 {rel}")
+            fail(f"缺少运行时必需文件 {rel}")
+    missing_repo = [r for r in repo_only if not (ROOT / r).exists()]
+    if missing_repo:
+        print(f"  ⚠ 仓库级文件不在当前目录（本地安装副本可忽略）: "
+              f"{', '.join(missing_repo)}")
+    else:
+        ok("仓库级文件齐全")
 
 
 def main():
