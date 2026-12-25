@@ -23,6 +23,7 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -459,6 +460,202 @@ TECH_TAG_RULES = [
 ]
 
 
+# 「XX 制作类 Skill」主题：既要沾 XX，又要是 Skill 形态
+# 形如「PPT 制作 Skill」「海报 Skill」这类需求。
+#
+# 每个领域分两级关键词：
+#   strong —— 出现即说明「就是做这个的」（ppt / pptx / slide deck / 演示文稿）
+#   weak   —— 只是泛泛提到（如 "slides"、"文档"），需要配合生成语义才收
+# 分级的意义：genoffice 描述里列举了 "Slides" 但它是 Office 套件不是 PPT Skill；
+# drawio-skill 描述里提了 slides 但它是画架构图的。
+DOMAIN_SKILL_MARKERS = {
+    "ppt": {
+        # strong 必须是 PPT 专属词。slides / presentation / slides 是泛用词，
+        # genoffice（Office 套件里列举 Slides）、drawio-skill（画架构图）都会命中，
+        # 所以放 weak。
+        "strong": ("ppt", "pptx", "slide deck", "slide-deck", "slides skill",
+                   "ppt skill", "ppt-skill", "pptx skill", "powerpoint",
+                   "keynote", "幻灯片", "演示文稿", "演示稿"),
+        "weak": ("slide", "slides", "presentation", "presentations", "deck"),
+    },
+    "poster": {
+        "strong": ("poster", "flyer", "banner", "海报"),
+        "weak": ("image", "picture"),
+    },
+    "video": {
+        "strong": ("video", "clip", "短视频", "视频"),
+        "weak": ("motion", "animation"),
+    },
+    "image": {
+        "strong": ("image", "picture", "photo", "图像", "图片"),
+        "weak": ("visual", "art"),
+    },
+    "website": {
+        "strong": ("website", "webpage", "landing page", "网页", "网站"),
+        "weak": ("frontend", "web"),
+    },
+    "document": {
+        "strong": ("docx", "document", "文档"),
+        "weak": ("pdf", "report"),
+    },
+    "chart": {
+        "strong": ("dataviz", "chart", "图表", "可视化"),
+        "weak": ("graph", "plot"),
+    },
+}
+
+# 描述里表示「从零生成/制作」的动词。
+# 注意不含 export / convert / render —— 「支持导出 PPTX」「可转换成 PPT」
+# 只说明它支持这个格式，不代表它专门做 PPT。
+# genoffice（create ... PPT）与 drawio-skill（export ... PPTX）就栽在这里。
+MAKE_VERBS = ("generate", "create", "build", "make", "produces",
+              "生成", "制作", "创建", "一键", "做")
+
+
+def _domain_hits(repo, domain):
+    """返回 (strong_hit, weak_hit)。
+
+    strong 只认**名称**里的领域词，或描述里「生成 + 领域词」的组合；
+    描述里单纯提到 pptx/slides（如 genoffice 把 PPTX 列为支持的导出格式）
+    不算 strong —— 那说明它「支持这个格式」，不是「专门做这个」。
+    """
+    spec = DOMAIN_SKILL_MARKERS.get(domain)
+    if not spec:
+        return False, False
+    nm = (repo.get("name") or "").lower()
+    ds = (repo.get("description") or "").lower()
+    blob = nm + " " + ds
+    make_word = any(v in blob for v in MAKE_VERBS)
+
+    # 名称命中 = 强信号
+    name_strong = any(k in nm for k in spec["strong"])
+    # 描述里「生成 + 领域词」= 强信号，但要求领域词紧跟生成动词
+    # （"create ... PPT" 中间隔太远就说明 PPT 只是它支持的一种输出）
+    desc_strong = False
+    for v in MAKE_VERBS:
+        for m in re.finditer(re.escape(v), ds):
+            window = ds[m.end():m.end() + 40]
+            if any(k in window for k in spec["strong"]):
+                desc_strong = True
+                break
+        if desc_strong:
+            break
+    strong = name_strong or desc_strong
+
+    weak = any(k in blob for k in spec["weak"]) or \
+        (any(k in ds for k in spec["strong"]) and not desc_strong)
+    return strong, weak
+
+
+def domain_skill_prefilter(repo, domain):
+    """轻量预筛：只看名称与描述，不查目录。
+
+    目的：把明显不相关的仓库在零 API 成本内排除掉，
+    剩下少量候选才去查目录结构确认 Skill 形态。
+
+    规则：
+      - 强领域词命中 => 直接保留
+      - 弱领域词命中 => 还要带 skill 语义或生成语义才保留
+    """
+    spec = DOMAIN_SKILL_MARKERS.get(domain)
+    if not spec:
+        return False
+    nm = (repo.get("name") or "").lower()
+    ds = (repo.get("description") or "").lower()
+    blob = nm + " " + ds
+    strong, weak = _domain_hits(repo, domain)
+    if strong:
+        return True
+    if not weak:
+        return False
+    skill_word = any(k in blob for k in ("skill", "agentskill", "agent skill",
+                                        "claude skill", "codex skill"))
+    make_word = any(v in blob for v in MAKE_VERBS)
+    return skill_word or make_word
+
+
+def is_domain_skill(repo, domain):
+    """判定「是否是做 <domain> 的 Skill」（需要目录信息）。
+
+    两个条件都要满足：
+      1. 确实是做这个领域的 —— 强领域词命中，或弱领域词 + 生成语义
+      2. 是 Skill 形态 —— 有 SKILL.md / skills 目录 / 插件目录，或名称/描述带 skill 语义
+    """
+    spec = DOMAIN_SKILL_MARKERS.get(domain)
+    if not spec:
+        return False, ""
+    nm = (repo.get("name") or "").lower()
+    ds = (repo.get("description") or "").lower()
+    blob = nm + " " + ds
+    strong, weak = _domain_hits(repo, domain)
+
+    # —— 1. 领域判定 ——
+    make_word = any(v in blob for v in MAKE_VERBS)
+    skill_word = any(k in blob for k in ("skill", "agent skill", "claude skill",
+                                        "codex skill", "agentskill"))
+    if not strong and not (weak and make_word):
+        return False, "与该领域无关"
+
+    # —— 2. Skill 形态判定 ——
+    entries = set(e.lower() for e in repo.get("_root_entries") or [])
+    has_skill_md = repo.get("_has_skill_md")
+    plugin_dirs = {e for e in entries if e.startswith(".") and "plugin" in e}
+    has_skills_dir = "skills" in entries
+
+    # 有 SKILL.md 的仓库，且强领域词命中 => 收。
+    # 弱领域词 + SKILL.md 不够：genoffice（有 SKILL.md，但只是 Office 套件里
+    # 列举了 Slides）、drawio-skill（画架构图，描述里提了 slides）都会误入。
+    # 名称不含领域词时，描述里的领域词若处于「格式列举」语境（前后有其他格式），
+    # 说明它只是支持该格式，不是专门做这个 —— 如 genoffice 的
+    # "Docs, Sheets, Slides, PDF, Markdown and HTML editors"。
+    name_has_domain = any(k in nm for k in spec["strong"]) or \
+                      any(k in nm for k in spec["weak"])
+    if strong and not name_has_domain:
+        for k in spec["strong"] + spec["weak"]:
+            for m in re.finditer(re.escape(k), ds):
+                left = ds[max(0, m.start() - 30):m.start()]
+                right = ds[m.end():m.end() + 30]
+                # 列举语境：附近还有别的格式/类型词
+                # 只认真正的「文档格式」兄弟词。html/pages 这类不能算 ——
+                # visual-explainer 的 "HTML pages or slide decks" 也会命中。
+                siblings = ("pdf", "markdown", "docx", "excel", "word",
+                            "csv", "spreadsheet", "epub", "mobi", "rtf",
+                            "文档", "表格", "电子书")
+                if any(s in left or s in right for s in siblings):
+                    return False, "仅支持该格式，非专门制作"
+    if strong and (has_skill_md or plugin_dirs):
+        return True, "含 SKILL.md 且命中强领域词"
+    if strong and skill_word:
+        return True, "强领域词 + skill 语义"
+    if weak and make_word and skill_word:
+        return True, "弱领域词 + 生成语义 + skill 语义"
+    if has_skills_dir and skill_word and strong:
+        return True, "skills 目录 + skill 语义"
+    return False, "非该领域的 Skill"
+
+
+def guess_domain_tag(repo):
+    """制作类主题的分类。"""
+    blob = " ".join([
+        repo.get("name", ""),
+        repo.get("description") or "",
+        " ".join(repo.get("topics") or []),
+    ]).lower()
+    if any(k in blob for k in ("pptx", "powerpoint", "ppt")):
+        return "PPTX 生成"
+    if any(k in blob for k in ("html slide", "web slide", "reveal", "slidev", "marp")):
+        return "HTML 幻灯片"
+    if any(k in blob for k in ("image", "picture", "gpt-image", "nano banana", "midjourney")):
+        return "图片式 PPT"
+    if any(k in blob for k in ("editable", "convert", "pdf to", "ppt to")):
+        return "格式转换"
+    if any(k in blob for k in ("academic", "paper", "thesis", "论文", "学术")):
+        return "学术演示"
+    if any(k in blob for k in ("template", "theme", "模板", "主题")):
+        return "模板 / 主题"
+    return "幻灯片工具"
+
+
 def guess_tech_tag(repo):
     """编程语言 / 生态主题专用分类。"""
     blob = " ".join([
@@ -564,6 +761,14 @@ def main():
                     help="skill=严格排除合集/教程/非技能；repo=通用仓库榜，只排除精选列表；"
                          "library=语言库榜单，额外要求主体语言匹配（Python 生态）")
     ap.add_argument("--keep-all", action="store_true", help="完全不过滤")
+    ap.add_argument("--extra-queries", default="",
+                    help="额外的搜索查询，用 | 分隔（不能用逗号：GitHub 搜索语法里的 "
+                         "in:name,description 本身含逗号，会把查询切碎）。"
+                         "多个查询的结果会合并去重 —— 单条查询表达式常常带偏，"
+                         "合并多个角度更准")
+    ap.add_argument("--domain-skill", default="",
+                    help="制作类主题筛选，如 ppt/poster/video/image/website/document/chart。"
+                         "要求仓库既沾这个领域，又是 Skill 形态")
     ap.add_argument("--theme-mode", choices=["tech", "agent"], default="tech",
                     help="主题榜的分类规则：tech=编程语言/生态类；agent=AI Agent 生态类")
     ap.add_argument("--must-mention", default="",
@@ -606,13 +811,28 @@ def main():
                 except Exception:
                     pass
     else:
-        q = f"topic:{args.topic}" if args.topic else args.query
-        if args.topic and args.query:
-            q += f" {args.query}"
-        q += " sort:stars-desc"
+        queries = [args.query]
+        if args.extra_queries:
+            queries += [q.strip() for q in args.extra_queries.split("|") if q.strip()]
+        repos = []
+        total = 0
         try:
-            repos, total = search_graphql(q, args.limit, token)
-            print(f"  搜索命中 {total:,} 个仓库")
+            for one_q in queries:
+                q = f"topic:{args.topic}" if args.topic else one_q
+                if args.topic and args.query:
+                    q += f" {args.query}"
+                q += " sort:stars-desc"
+                # 每条查询多取一些，避免高星项目被单查询的截断挤掉
+                per_q = min(max(args.limit * 8, 60), 100) if len(queries) > 1 else args.limit
+                got, cnt = search_graphql(q, per_q, token)
+                total = max(total, cnt)
+                repos += got
+            # 合并去重
+            dedup = {}
+            for r in repos:
+                dedup.setdefault(r["full_name"], r)
+            repos = list(dedup.values())
+            print(f"  {len(queries)} 条查询合并，命中 {total:,} 个仓库，去重后 {len(repos)} 个")
         except Exception as e:
             print(f"! GraphQL 失败，改用 REST 搜索: {e}", file=sys.stderr)
             repos = []
@@ -646,15 +866,28 @@ def main():
     else:
         # skill 口径需要目录信息（skills/ 计数判定合集）
         # library 口径需要打包文件信息（判定是否为可安装的库）
-        if args.scope in ("skill", "library"):
-            need = uniq[: args.limit * 6]
-            print(f"· 补齐目录信息（{len(need)} 个仓库，分批查询）...")
-            enrich_dirs(need, token, workers=args.workers)
-            uniq = need + uniq[args.limit * 6:]
+        if args.scope in ("skill", "library") or args.domain_skill:
+            factor = 10 if args.domain_skill else 6
+            if args.domain_skill:
+                # 两级过滤：先零成本预筛（名称+描述），再对候选查目录。
+                # 直接查整个池的目录太慢，预筛后通常只剩几十个。
+                pre = [r for r in uniq if domain_skill_prefilter(r, args.domain_skill)]
+                print(f"· 预筛出 {len(pre)} 个候选，补齐目录信息...")
+                enrich_dirs(pre, token, workers=args.workers)
+                uniq = pre
+            else:
+                need = uniq[: args.limit * factor]
+                print(f"· 补齐目录信息（{len(need)} 个仓库，分批查询）...")
+                enrich_dirs(need, token, workers=args.workers)
+                uniq = need + uniq[args.limit * factor:]
         langs = {l.strip() for l in args.lang.split(",") if l.strip()}
+        domain = args.domain_skill.strip().lower()
         final = []
         for r in uniq:
-            ok, why = classify(r, args.scope, langs, must)
+            if domain:
+                ok, why = is_domain_skill(r, domain)
+            else:
+                ok, why = classify(r, args.scope, langs, must)
             if ok:
                 final.append(r)
                 if len(final) >= args.limit:
@@ -686,10 +919,11 @@ def main():
             "lang": r["language"],
             "desc_en": r["description"],
             "desc": descs[i] if i < len(descs) else "",
-            "tag": (guess_lib_tag(r) if args.scope == "library"
+            "tag": (guess_domain_tag(r) if args.domain_skill
+                    else (guess_lib_tag(r) if args.scope == "library"
                     else (guess_tech_tag(r) if theme_mode == "tech"
                           else (guess_agent_tag(r) if (must and theme_mode == "agent")
-                                else guess_tag(r)))),
+                                else guess_tag(r))))),
             "home": r["homepage"],
             "created": r["created_at"],
             "topics": r["topics"],

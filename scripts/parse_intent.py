@@ -101,6 +101,39 @@ THEME_REGISTRY = {
     #   按描述过滤会把一堆第三方插件顶上来，同样误导，故不收录。
 }
 
+# 制作类领域（PPT/海报/视频/图片/网页/文档/图表）—— 要用 domain-skill 口径
+DOMAIN_THEMES = {
+    "ppt": ("ppt", "幻灯片", "演示文稿", "pptx", "slide"),
+    "poster": ("poster", "海报", "flyer", "banner"),
+    "video": ("视频", "video", "短片"),
+    "image": ("图片", "图像", "image"),
+    "website": ("网页", "网站", "website", "webpage"),
+    "document": ("文档", "document", "docx"),
+    "chart": ("图表", "可视化", "chart", "dataviz"),
+}
+
+
+def detect_domain(text, query):
+    """识别「XX 制作类 Skill」需求。
+
+    典型说法：「10 个最火的 PPT 制作 Skill」「最好的海报 Skill」。
+    识别到后应改用 --domain-skill 口径（既沾领域又是 Skill 形态）。
+    """
+    blob = (text + " " + (query or "")).lower()
+    # 必须同时出现「领域词」与「Skill 语义」
+    skill_word = any(k in blob for k in ("skill", "skills", "技能"))
+    if not skill_word:
+        return None
+    for dom, keys in DOMAIN_THEMES.items():
+        for k in keys:
+            if k in blob:
+                return {"domain": dom, "label": {
+                    "ppt": "PPT 制作", "poster": "海报制作", "video": "视频制作",
+                    "image": "图片制作", "website": "网页制作",
+                    "document": "文档制作", "chart": "图表制作"}[dom]}
+    return None
+
+
 # 中文别名 -> 主题键。用户说中文时也能命中主题表。
 THEME_ALIASES = {
     "提示词": "prompt", "提示工程": "prompt", "prompt": "prompt",
@@ -303,6 +336,7 @@ def parse(text):
     query = parse_query(text)
     t1, t2 = parse_title(text, limit)
     theme = detect_theme(text, query)
+    domain_theme = detect_domain(text, query)
 
     # query 抽取失败时，用主题表反查（中文主题词常被 query 正则漏掉）
     if not theme:
@@ -336,6 +370,9 @@ def parse(text):
         "theme_topic": theme["topic"] if theme else "",
         "theme_must_mention": ",".join(theme["must_mention"]) if theme else "",
         "theme_label": theme["label"] if theme else "",
+        # 制作类主题（PPT/海报/视频…）
+        "domain": domain_theme["domain"] if domain_theme else "",
+        "domain_label": domain_theme["label"] if domain_theme else "",
     }
     return result
 

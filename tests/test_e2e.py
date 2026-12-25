@@ -131,6 +131,58 @@ def test_theme_detect():
         check("主题表结构完整", True)
 
 
+def test_domain_skill():
+    print("\n[4c] 制作类主题识别与判定")
+    from parse_intent import parse
+    from fetch_github_data import is_domain_skill, domain_skill_prefilter
+
+    # 识别
+    domain_cases = [
+        ("10个最火的PPT制作Skill", "ppt"),
+        ("最好的海报 Skill", "poster"),
+        ("最火的视频制作技能", "video"),
+        ("最火的网页制作 Skill", "website"),
+    ]
+    for text, want in domain_cases:
+        r = parse(text)
+        check(f"domain: {text[:18]}", r["domain"] == want,
+              f"得到 {r['domain']!r}，期望 {want!r}")
+
+    # 不该误判
+    for text in ("最火的 Python 库", "做一张最火的 Skill 图", "最火的 rust 项目"):
+        r = parse(text)
+        check(f"非 domain: {text[:18]}", r["domain"] == "",
+              f"误判为 {r['domain']!r}")
+
+    # 判定逻辑
+    def repo(**kw):
+        base = dict(full_name="o/r", name="r", description="", topics=[],
+                    is_fork=False, is_archived=False, _has_skill_md=False,
+                    _skills_count=0, _agents_count=0, _root_entries=[])
+        base.update(kw)
+        return base
+
+    ok, _ = is_domain_skill(
+        repo(name="guizang-ppt-skill", description="AI-agent Skill for slides",
+             _has_skill_md=True), "ppt")
+    check("domain: 含 SKILL.md 的 ppt 仓库 => 保留", ok)
+    ok, why = is_domain_skill(
+        repo(name="genoffice",
+             description="AI Office suite: Docs, Sheets, Slides, PDF, Markdown editors",
+             _has_skill_md=True), "ppt")
+    check("domain: 仅列举格式的 Office 套件 => 排除", not ok, why)
+    ok, why = is_domain_skill(
+        repo(name="frontend-slides",
+             description="Create beautiful slides on the web using a coding agent's frontend skills",
+             _has_skill_md=True), "ppt")
+    check("domain: frontend-slides => 保留", ok, why)
+    # 描述里没有 skill 语义、也没有生成语义 => 不该收
+    ok, why = is_domain_skill(
+        repo(name="random-tool", description="a generic utility library",
+             _has_skill_md=True), "ppt")
+    check("domain: 无关仓库 => 排除", not ok, why)
+
+
 def test_slug():
     print("\n[4] 目录名生成")
     from make_poster import slugify, extract_topic_key
@@ -305,6 +357,7 @@ def main():
     test_parse_intent()
     test_auto_scope()
     test_theme_detect()
+    test_domain_skill()
     test_slug()
     test_classify()
     test_tag_guess()

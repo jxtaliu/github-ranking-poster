@@ -156,6 +156,10 @@ def main():
                     help="library 口径的主体语言白名单")
     ap.add_argument("--workers", type=int, default=8,
                     help="目录信息补齐的并发数，默认 8")
+    ap.add_argument("--domain-skill", default="",
+                    help="制作类主题筛选（ppt/poster/video/image/website/document/chart）")
+    ap.add_argument("--extra-queries", default="",
+                    help="额外搜索查询，用 | 分隔（不能用逗号）")
     ap.add_argument("--must-mention", default="",
                     help="仓库名或描述必须包含的关键词（逗号分隔）")
     ap.add_argument("--no-brand", action="store_true", help="不显示品牌标识")
@@ -170,6 +174,10 @@ def main():
     tpl = args.template or intent["template"]
     scope = auto_scope(query, args.text) if args.scope == "auto" else args.scope
 
+    # 制作类主题（PPT/海报/视频…）：用 domain-skill 口径
+    domain = args.domain_skill or intent.get("domain") or ""
+    domain_label = intent.get("domain_label") or ""
+
     # 主题榜：命中主题表时改用 topic 搜索 + must-mention 过滤
     theme = intent.get("theme") or ""
     must_mention = args.must_mention
@@ -183,18 +191,54 @@ def main():
     else:
         theme_label = ""
 
+    if domain and not args.query:
+        # 制作类主题的默认检索角度（用 | 分隔，不能用逗号：
+        # GitHub 搜索语法里 in:name,description 本身含逗号）
+        query = args.query or {
+            "ppt": "ppt skill in:name,description",
+        }.get(domain, f"{domain} skill in:name,description")
+        if not args.extra_queries:
+            # 每个领域的检索角度（用 | 分隔）
+            DOMAIN_QUERIES = {
+                "ppt": "ppt skill in:name,description"
+                       "|slides skill in:name,description"
+                       "|pptx skill in:name,description"
+                       "|presentation skill in:name,description"
+                       "|slide deck agent stars:>20",
+                "poster": "poster skill in:name,description"
+                          "|海报 skill in:name,description"
+                          "|flyer skill in:name,description",
+                "video": "video skill in:name,description"
+                         "|视频 skill in:name,description",
+                "image": "image skill in:name,description"
+                         "|图片 skill in:name,description",
+                "website": "website skill in:name,description"
+                           "|网页 skill in:name,description",
+                "document": "document skill in:name,description"
+                            "|docx skill in:name,description",
+                "chart": "chart skill in:name,description"
+                         "|dataviz skill in:name,description",
+            }
+            args.extra_queries = DOMAIN_QUERIES.get(
+                domain, f"{domain} skill in:name,description")
+        scope = "repo"
+
     templates = list(TPL_NAMES.keys()) if (args.all_templates or not tpl) else [tpl]
     if args.all_templates:
         templates = list(TPL_NAMES.keys())
 
     t1, t2 = build_titles(intent, limit)
+    if domain_label:
+        t1 = "GitHub 上全球"
+        t2 = f"最火的 {limit} 个 {domain_label} Skill"
     if theme_label:
         # 主题榜用主题名做标题更贴合
         t1 = "GitHub 上全球"
         t2 = f"最火的 {limit} 个 {theme_label} 仓库"
     scope_text = ("仅单一技能独立仓库" if scope == "skill"
-                  else ("仓库名或描述直接提及 " + theme_label if theme_label
-                        else "实时抓取 GitHub 仓库并按 Star 排序"))
+                  else (f"既是 {domain_label} 领域又是 Skill 形态的仓库" if domain
+                        else ("仓库名或描述直接提及 " + theme_label if theme_label
+                              else "实时抓取 GitHub 仓库并按 Star 排序")))
     # 目录名用「主题-数量」。优先取标题里的主题词（最贴近用户意图），
     # 其次用搜索词里的技术词。搜索词常含 GraphQL 语法，不能直接当目录名。
     topic_key = extract_topic_key(query, t1, t2)
@@ -217,6 +261,10 @@ def main():
     cmd += ["--workers", str(args.workers)]
     if must_mention:
         cmd += ["--must-mention", must_mention]
+    if domain:
+        cmd += ["--domain-skill", domain]
+    if args.extra_queries:
+        cmd += ["--extra-queries", args.extra_queries]
     if args.desc_file:
         cmd += ["--desc-file", args.desc_file]
     if args.keep_bundles:

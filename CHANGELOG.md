@@ -17,6 +17,12 @@
 ## [0.2.0] — 2026-12-25
 
 ### 新增
+- **制作类主题识别与筛选**（domain-skill 口径）：「10 个最火的 PPT 制作 Skill」
+  「最好的海报 Skill」这类需求自动识别，支持 7 个领域
+  （ppt / poster / video / image / website / document / chart）。
+  判定要求「既是该领域的、又是 Skill 形态」，用两级关键词区分强信号与泛用词。
+- **`--extra-queries` 多查询合并**：用 `|` 分隔（**不能用逗号** ——
+  GitHub 搜索语法里的 `in:name,description` 本身含逗号，会把查询切碎）。
 - **主题榜自动识别**：内置 32 个主题的登记表（claude / openai / rust / react /
   mcp / tailwind / fastapi / remix / electron / docker / kubernetes …），
   说「X 相关的仓库」「X 生态的项目」即可自动走 topic 搜索 + 关键词过滤。
@@ -60,6 +66,12 @@
   因此并发不会加剧 502；仍限制并发上限 16 以避免 secondary rate limit。
 
 ### 修复
+- **`--extra-queries` 用逗号分隔导致查询被切碎**：这是本次最隐蔽的 bug ——
+  `slides skill in:name,description` 被切成 `slides skill in:name` + `description`，
+  导致高星项目（frontend-slides 35k）根本搜不到。已改用 `|` 分隔。
+- **PPT Skill 榜单混入非 PPT 项目**：genoffice（Office 套件，只因描述列举了
+  Slides）、drawio-skill（画架构图）都会命中。已用强弱关键词分级 +
+  「格式列举语境」排除解决。
 - **主题榜会误收无关项目**：`topic:cursor` 在 GitHub 上被泛化成「AI 编辑器」，
   真正的 Cursor 项目（闭源商业产品，GitHub 无官方仓库）排不进前 20，
   而一堆 AI agent 项目挂着该标签。已把 cursor / vscode 从主题表移除，

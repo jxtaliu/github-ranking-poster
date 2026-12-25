@@ -140,6 +140,15 @@ GitHub 上「最火」有两类仓库，量级差 3 倍以上，必须区分：
   用于「最火的 Python 库」「最火的 Go 库」。
 - `--scope auto`（默认）：按搜索词自动判断（库/框架类 → library，skill 类 → skill）。
 
+**制作类主题（domain-skill 口径）**
+
+「10 个最火的 PPT 制作 Skill」这类需求自动识别，支持 7 个领域：
+ppt / poster / video / image / website / document / chart。
+
+判定要求「既是该领域的、又是 Skill 形态」——用两级关键词区分强信号
+（ppt / pptx / slide deck）与泛用词（slides / presentation），
+并排除「仅支持该格式」的项目（如 genoffice 只是 Office 套件里列举了 Slides）。
+
 **主题榜自动识别**
 
 说「X 相关的仓库」「X 生态的项目」即可，内置 32 个主题登记表：
