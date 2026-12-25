@@ -55,44 +55,8 @@ jobs:
           python -m compileall -q scripts tests
           echo "✓ 所有 Python 文件语法正确"
 
-      - name: 校验 SKILL.md frontmatter
-        run: |
-          python - <<'PY'
-          import re, sys, pathlib
-          p = pathlib.Path("SKILL.md")
-          t = p.read_text(encoding="utf-8")
-          # 统一换行，避免 Windows 检出（CRLF）导致正则不匹配
-          t = t.replace("\r\n", "\n")
-          m = re.match(r"^---\n(.*?)\n---\n", t, re.S)
-          if not m:
-              sys.exit("✗ SKILL.md 缺少 YAML frontmatter")
-          fm = m.group(1)
-          for key in ("name:", "description:"):
-              if not re.search(rf"^{key}", fm, re.M):
-                  sys.exit(f"✗ frontmatter 缺少 {key}")
-          if "agent_created: true" not in fm:
-              sys.exit("✗ frontmatter 缺少 agent_created: true")
-          name = re.search(r"^name:/s*(/S+)", fm, re.M).group(1)
-          if name != p.parent.name:
-              sys.exit(f"✗ name({name}) 与目录名({p.parent.name}) 不一致")
-          print(f"✓ SKILL.md frontmatter 合法 (name={name})")
-          PY
-
-      - name: 校验品牌标识素材
-        run: |
-          python - <<'PY'
-          import re, sys, pathlib
-          p = pathlib.Path("assets/logo.svg")
-          if not p.exists():
-              sys.exit("✗ 缺少 assets/logo.svg")
-          s = p.read_text(encoding="utf-8")
-          if 'fill="currentColor"' not in s:
-              sys.exit("✗ logo.svg 必须用 currentColor 以适配各模板主色")
-          n = len(re.findall(r"<path[^>]*/>", s))
-          if n < 4:
-              sys.exit(f"✗ logo.svg 图形元素过少: {n} 个 path")
-          print(f"✓ logo.svg 合法 ({n} 个 path)")
-          PY
+      - name: 仓库自检（frontmatter / 品牌标识 / 目录结构）
+        run: python scripts/check_skill.py
 
       - name: 检查未追踪产物
         run: |
