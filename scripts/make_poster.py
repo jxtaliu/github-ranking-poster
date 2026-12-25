@@ -38,8 +38,19 @@ TPL_NAMES = {"a": "暗色终端", "b": "纸面编辑部", "c": "卡片数据"}
 
 
 def slugify(s):
-    s = re.sub(r"[^\w\u4e00-\u9fff\-]+", "", s.strip())
-    return s[:24] or "github-ranking"
+    """生成目录/文件名用的 slug。
+
+    搜索词常含 GraphQL 语法符号（如 `(library OR framework) language:Python`），
+    需要压成可读短名，否则目录名会变成 `20261225-libraryORframeworkORtool` 这种噪音。
+    """
+    # 先去掉 GraphQL 查询语法残留
+    s = re.sub(r"\b(language|topic|stars|forks|in|org|user)\s*:[^\s]+", " ", s)
+    s = re.sub(r"[()\"'`:]", " ", s)
+    s = re.sub(r"\b(OR|AND|NOT)\b", " ", s, flags=re.I)
+    s = re.sub(r"[^\w\u4e00-\u9fff\-]+", "-", s.strip())
+    s = re.sub(r"-{2,}", "-", s).strip("-")
+    s = s[:24].strip("-")
+    return s or "github-ranking"
 
 
 def build_titles(intent, limit):
@@ -58,10 +69,65 @@ def auto_scope(query, text):
     其他（框架、库、工具、语言）=> 通用 repo 口径
     """
     blob = (query + " " + text).lower()
+    # 库/框架类需求 => library 口径
+    lib_markers = ["库", "library", "libraries", "框架", "framework",
+                   "包", "package", "sdk", "工具库"]
+    if any(m in blob for m in lib_markers):
+        return "library"
+    # Skill 类需求 => skill 口径
     strict_markers = ["skill", "agent skill", "claude skill", "插件"]
     if any(m in blob for m in strict_markers):
         return "skill"
     return "repo"
+
+
+def extract_topic_key(query, title1, title2):
+    """从搜索词/标题里提取「主题词」，用于生成目录名。
+
+    搜索词常含 GraphQL 语法（`(library OR framework) language:Python stars:>8000`），
+    直接拿来做目录名会变成噪音，所以按优先级挑一个能代表主题的词：
+      1. 标题里的技术词（用户自己写的，最准）
+      2. 搜索词里的非泛用词
+      3. 兜底用搜索词清洗后的结果
+    """
+    GENERIC = {"library", "libraries", "framework", "toolkit", "package",
+               "packages", "sdk", "repo", "repositories", "github",
+               "the", "most", "popular", "hot", "best", "top"}
+    # 中文泛用词（无主题信息）
+    CN_GENERIC = {"最火", "最热", "热门", "全球", "上全球", "个", "的", "排名",
+                  "排行", "榜单", "精选", "工具", "前", "top"}
+    # 1. 标题优先（但排除「最热的」「GitHub 上全球」这类无信息量的词）
+    #    中文按单字切分更可靠：「最热的 10 个 Python 库」里 Python 是英文词，
+    #    而「最火的」这种要整词排除，所以中英分开处理。
+    for src in (title2, title1):
+        # 英文/技术词
+        for w in re.findall(r"[A-Za-z][A-Za-z0-9+#.\-]{1,20}", src or ""):
+            if w.lower() in GENERIC or w in ("GitHub", "github"):
+                continue
+            return w
+        # 中文词：整词匹配泛用词，剩下的取有信息量的
+        for w in re.findall(r"[一-鿿]+", src or ""):
+            if w in CN_GENERIC:
+                continue
+            if any(g in w for g in ("最火", "最热", "全球", "排名", "排行", "榜单", "精选")):
+                continue
+            if len(w) >= 2:
+                return w
+    # 2. 搜索词：清洗 GraphQL 语法后取技术词
+    q = re.sub(r"\b(language|topic|stars|forks|in|org|user)\s*:[^\s]+", " ", query or "")
+    q = re.sub(r"[()\"'`:>]", " ", q)
+    q = re.sub(r"\b(OR|AND|NOT)\b", " ", q, flags=re.I)
+    q = re.sub(r"stars?\s*:\s*\d+", " ", q, flags=re.I)
+    words = [w for w in re.split(r"[\s,]+", q) if w]
+    for w in words:
+        if w.lower() in GENERIC:
+            continue
+        if re.search(r"[一-鿿]", w):
+            return w
+    for w in words:
+        if w.lower() not in GENERIC and re.match(r"^[A-Za-z][A-Za-z0-9+#.\-]*$", w):
+            return w
+    return ""
 
 
 def run(cmd, cwd=None):
@@ -86,6 +152,8 @@ def main():
                     help="统计口径：auto=按搜索词自动判断（默认）")
     ap.add_argument("--slug", help="输出目录名")
     ap.add_argument("--brand", default="大象AI Lab", help="品牌名")
+    ap.add_argument("--lang", default="Python,Jupyter Notebook,IPython",
+                    help="library 口径的主体语言白名单")
     ap.add_argument("--no-brand", action="store_true", help="不显示品牌标识")
     args = ap.parse_args()
 
@@ -105,7 +173,10 @@ def main():
     t1, t2 = build_titles(intent, limit)
     scope_text = ("仅单一技能独立仓库" if scope == "skill"
                   else "实时抓取 GitHub 仓库并按 Star 排序")
-    slug = args.slug or slugify(f"{query}-{limit}")
+    # 目录名用「主题-数量」。优先取标题里的主题词（最贴近用户意图），
+    # 其次用搜索词里的技术词。搜索词常含 GraphQL 语法，不能直接当目录名。
+    topic_key = extract_topic_key(query, t1, t2)
+    slug = args.slug or slugify(f"{topic_key or 'github'}-{limit}")
 
     today = datetime.date.today().strftime("%Y%m%d")
     outdir = os.path.join(os.path.abspath(args.outdir), f"{today}-{slug}")
@@ -118,6 +189,8 @@ def main():
     cmd = [sys.executable, os.path.join(SCRIPT_DIR, "fetch_github_data.py"),
            "--query", query, "--limit", str(limit), "--out", data_path,
            "--scope", scope]
+    if scope == "library":
+        cmd += ["--lang", args.lang]
     if args.desc_file:
         cmd += ["--desc-file", args.desc_file]
     if args.keep_bundles:

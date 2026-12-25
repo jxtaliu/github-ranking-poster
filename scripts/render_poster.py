@@ -130,8 +130,8 @@ body::before{{content:"";position:absolute;inset:0;pointer-events:none;backgroun
 .eyebrow .l{{font-size:15px;letter-spacing:3.4px;color:rgba(232,240,234,.5);font-weight:500}}
 .eyebrow .l i{{font-style:normal;color:#38bd94}}
 .eyebrow .r{{font-family:Consolas,monospace;font-size:14px;letter-spacing:2.6px;color:#38bd94;font-weight:700}}
-h1{{margin-top:28px;font-size:{int(W*0.089)}px;line-height:1.06;font-weight:800;letter-spacing:-1px;background:linear-gradient(178deg,#ffffff 8%,#a7d8c4 96%);-webkit-background-clip:text;background-clip:text;color:transparent}}
-h1 span{{display:block}}
+h1{{margin-top:26px;font-size:{int(W*0.079)}px;line-height:1.08;font-weight:800;letter-spacing:-1px;background:linear-gradient(178deg,#ffffff 8%,#a7d8c4 96%);-webkit-background-clip:text;background-clip:text;color:transparent}}
+h1 span{{display:block;word-break:keep-all;overflow-wrap:normal}}
 .meta{{display:flex;justify-content:space-between;align-items:baseline;margin-top:22px;padding-bottom:16px;border-bottom:1px solid rgba(232,240,234,.13);font-size:16px;color:rgba(232,240,234,.55)}}
 .meta .r{{font-family:Consolas,monospace;font-size:14px;letter-spacing:1.6px}}
 .list{{margin-top:6px;flex:1;display:flex;flex-direction:column;justify-content:space-between}}
@@ -225,9 +225,15 @@ h1 .l2{{display:block;color:#b0342a}}
 
 # ---------------- 模板 C：现代卡片数据风 ----------------
 CAT_COLORS = {
+    # 通用分类
     "工程规范": "#7dd3fc", "设计": "#c084fc", "知识图谱": "#5eead4", "架构": "#fcd34d",
     "安全": "#fb923c", "研究": "#a5b4fc", "写作": "#f9a8d4", "工具": "#86efac",
     "效率": "#fdba74", "其他": "#94a3b8",
+    # 库榜单分类（library 口径）
+    "Web 框架": "#7dd3fc", "AI / LLM": "#c084fc", "数据处理": "#5eead4",
+    "爬虫 / 抓取": "#fb923c", "网络 / API": "#fcd34d", "CLI / 工具": "#86efac",
+    "测试 / 质量": "#a5b4fc", "安全 / 加密": "#fda4af", "文档 / 写作": "#f9a8d4",
+    "并发 / 性能": "#67e8f9", "开发工具": "#fdba74",
 }
 
 
@@ -271,7 +277,7 @@ body{{background:radial-gradient(1100px 620px at 14% -6%,rgba(99,102,241,.36),tr
 .brandmark .btxt{{padding-left:9px;border-left:1px solid rgba(238,242,255,.2)}}
 .tag{{font-size:12px;letter-spacing:2.4px;color:#a5b4fc;border:1px solid rgba(165,180,252,.42);border-radius:999px;padding:5px 14px}}
 h1{{margin-top:26px;font-size:{int(W*0.0685)}px;line-height:1.1;font-weight:800;letter-spacing:-1.5px;color:#fff;text-shadow:0 4px 30px rgba(0,0,0,.3)}}
-h1 span{{display:block}}
+h1 span{{display:block;word-break:keep-all;overflow-wrap:normal}}
 h1 .grad{{background:linear-gradient(96deg,#a5b4fc 0%,#67e8f9 48%,#c4b5fd 100%);-webkit-background-clip:text;background-clip:text;color:transparent}}
 .sub{{margin-top:12px;font-size:16px;color:rgba(238,242,255,.5)}}
 .kpis{{margin-top:22px;display:grid;grid-template-columns:repeat(3,1fr);gap:12px}}

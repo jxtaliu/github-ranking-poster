@@ -128,11 +128,25 @@ GitHub 上「最火」有两类仓库，量级差 3 倍以上，必须区分：
 - `--scope skill`（严格）：排除合集/框架库、精选列表（awesome-*）、教程书籍型仓库。
   用于「最火的 Skill 榜单」。
 - `--scope repo`（通用）：只排除精选列表与 fork/归档，合集与普通项目都保留。
-  用于「最火的 Python 库」「最火的 AI Agent 框架」。
-- `--scope auto`（默认）：按搜索词自动判断。
+  用于「最火的 AI Agent 框架」。
+- `--scope library`（语言库）：主体语言须在 `--lang` 白名单内，且**有打包文件**
+  （`pyproject.toml` / `setup.py`），并排除教程/清单/应用型项目。
+  用于「最火的 Python 库」「最火的 Go 库」。
+- `--scope auto`（默认）：按搜索词自动判断（库/框架类 → library，skill 类 → skill）。
 
 **合集判定靠目录结构，不靠仓库名**——`skills/` 子目录数 ≥ 4 即判为合集。
 `andrej-karpathy-skills` 名字是复数但 `skills/` 只有 1 个，实为单一技能。
+
+**library 口径的实战要点**
+
+1. **搜索要用库语义，不能用语言语义**。
+   `topic:python` 前十里全是 AutoGPT、ComfyUI 这类**应用**，不是库。
+   正确写法：`(library OR framework OR toolkit OR package) language:Python stars:>8000`。
+2. **主体语言用 `--lang` 指定**，会排除多语言项目（`tensorflow` 是 C++、`uv` 是 Rust）。
+3. **打包文件是主判据**，比关键词可靠。
+4. **排除教程/清单只看仓库名与描述的模式，不看 topics** ——
+   pytorch、fastapi 这类正经库的 topics 里也带 `tutorial`、`learning`，
+   用 topics 判定会大量误伤。
 
 ---
 
@@ -150,6 +164,9 @@ GraphQL 的 `search` + `object(expression:"HEAD:")` 一次请求就返回全部�
 - `gh api graphql --raw-field` 会把 `$n: Int!` 传成字符串导致类型校验失败 → 直接走 HTTP + JSON body
 - `gh api graphql` 不能用 `-f query=`（会被当成变量名）
 - `object(expression:)` 属于 Repository 类型，不能写在 `defaultBranchRef` 内
+- **GraphQL 查询必须拆两步**：主查询不带 `object(expression:)` 字段。
+  把 4 个 object 字段 + 30 个仓库塞进同一个搜索查询，会稳定触发 GitHub 侧 **502**（负载过重）。
+  目录信息改由 `enrich_dirs()` 逐仓库补齐。
 - GraphQL 偶发 502 → 内置指数退避重试
 - chromium headless 少了 `--no-sandbox --disable-gpu --in-process-gpu` 会 GPU 进程崩溃
 - SVG 用 `foreignObject` 内嵌 HTML 时，必须把 `<head>` 的 `<style>` 一并搬进去，

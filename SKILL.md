@@ -141,8 +141,12 @@ python render_poster.py --data <数据快照.json> --template c \
 ## 技术要点（这些是踩过坑的，别改回去）
 
 - **用 GraphQL 不用 REST**。REST 判 10 个仓库要 20+ 次请求（每个仓库 2 次：仓库信息 + 目录列表），
-  且大目录列表读取会 `IncompleteRead` 中断。GraphQL 的 `search` + `object(expression:"HEAD:")`
-  一次请求拿全部：star/fork/描述/license/topics/语言/根目录全部条目。
+  且大目录列表读取会 `IncompleteRead` 中断。
+- **GraphQL 查询必须拆两步**（重要，实测踩坑）：主查询**不要带 `object(expression:)` 字段**。
+  把 4 个 object 字段 + 30 个仓库塞进同一个搜索查询，会稳定触发 GitHub 侧 **502**（负载过重）。
+  正确做法：主查询只取基础字段（star/描述/topics/语言等），
+  目录信息（`skills/` 计数、根目录条目、`SKILL.md`、打包文件）由 `enrich_dirs()` 逐仓库补齐。
+  补齐 60 个仓库约需 1 分钟，但稳定不报错。
 - **GraphQL 变量类型要显式**。`gh api graphql --raw-field` 会把 `$n: Int!` 传成字符串导致类型校验失败，
   所以本脚本直接走 HTTP + JSON body，不经过 gh CLI 的参数解析。
 - **`gh api graphql` 不能用 `-f query=`**（会被当成变量名），要用 `--raw-field`。
@@ -161,12 +165,28 @@ python render_poster.py --data <数据快照.json> --template c \
 - **`skill` 严格口径**：排除技能合集/框架库、精选列表（awesome-*）、教程书籍型、无技能特征的仓库。
   用于「最火的 Skill 榜单」这类需求。
 - **`repo` 通用口径**：只排除精选列表与 fork/归档仓库，合集与普通项目都保留。
-  用于「最火的 Python 库」「最火的 AI Agent 框架」这类需求。
+  用于「最火的 AI Agent 框架」这类需求。
+- **`library` 语言库口径**（新增）：在语言白名单基础上，要求**有打包文件**
+  （`pyproject.toml` / `setup.py`），并排除教程/清单/应用型项目。
+  用于「最火的 Python 库」「最火的 Go 库」这类需求。
 
-`auto` 会按搜索词判断：含 skill / agent skill / 插件 => skill 口径，否则 repo 口径。
+`auto` 会按搜索词判断：含 skill / agent skill / 插件 => skill 口径；
+含 库/library/框架/framework => library 口径；否则 repo 口径。
 
 **为什么必须区分**：`morluto/rea`(510k)、`mattpocock/skills`(357k)、`obra/superpowers`(344k)、
 `anthropics/skills`(212k) 这类是技能**合集**，与「十大 Skill」的语义不符。
+
+### library 口径的实战要点
+
+1. **搜索要用库语义，不能用语言语义**。
+   `topic:python` 前十里全是 AutoGPT、ComfyUI 这类**应用**，不是库。
+   正确写法：`--query "(library OR framework OR toolkit OR package) language:Python stars:>8000"`。
+2. **主体语言用 `--lang` 指定**：`--lang "Python,Jupyter Notebook,IPython"`。
+   会排除 `tensorflow`(C++)、`astral-sh/uv`(Rust) 这类多语言项目。
+3. **打包文件是主判据**，比关键词可靠。
+4. **排除教程/清单只看仓库名与描述的模式**（`awesome-`、`-tutorial`、`-from-scratch` 等），
+   **不要看 topics** —— pytorch、fastapi 这类正经库的 topics 里也带 `tutorial`、`learning`，
+   用 topics 判定会大量误伤（实测 fastapi 曾因此被排除）。
 
 ## 输出目录结构
 
