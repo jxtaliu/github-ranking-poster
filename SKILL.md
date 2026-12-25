@@ -1,0 +1,223 @@
+---
+name: github-ranking-poster
+display_name: GitHub 榜单海报
+description: "把一句话变成一张精美的 GitHub 榜单海报。自动解析自然语言（主题/数量/风格/画幅）→ 通过 GitHub GraphQL API 实时抓取仓库 Star 数据 → 自动分类领域 → 渲染三套设计模板（暗色终端风/纸面编辑部风/现代卡片数据风）→ 交付 PNG 高清图 + SVG 矢量版 + 数据快照 + 说明文档。当用户说「做一张最火的 X 榜单」「GitHub 上最火的 N 个 Y」「抓取 X 仓库做个排名海报」「来个排行榜图」时使用。"
+agent_created: true
+---
+
+# GitHub 榜单海报（github-ranking-poster）
+
+## 概述
+
+输入：一句话（如「做一张 GitHub 上最火的十个 Skill 的图」）。
+输出：`output/YYYYMMDD-<主题>-<数量>/` 目录下的 PNG 海报（默认三套模板）+ SVG 矢量版 + 数据快照 JSON + 说明 md。
+
+数据来自 GitHub GraphQL API **实时抓取**，每次运行都是当下真实 Star 数。
+
+## 铁律（每次执行前先读）
+
+1. **不要自己写抓取逻辑**——直接调用本 Skill 的脚本。GraphQL 查询已调优，一次请求即可取回全部字段。
+2. **先跑 `parse_intent.py` 看解析结果**，确认 query / limit / template / 画幅都对了再往下走。解析不准时用 `--query` / `--limit` / `--template` 显式覆盖，不要自己重新发明解析规则。
+3. **描述文字要人工审一遍**。抓回来的是英文 description，海报上直接显示英文会很难看。默认应给每个仓库配一句中文说明。
+4. **交付前必须亲眼看渲染结果**（ViewImage 看 PNG）。重点检查：条目有没有被裁切、标题有没有溢出、描述是不是英文。
+5. **对用户说人话**：不说 GraphQL / REST / 端点 / 令牌。只讲「我去 GitHub 抓了实时数据」「图做好了，你看看」。
+6. **如实标注数据时点**。Star 数每天在涨，图上必须带快照时刻。
+7. **改动既有文件前先讨论方案**，不要直接动手。
+
+## 标准执行流程
+
+### 第 1 步：解析需求
+
+```bash
+cd ~/.workbuddy/skills/github-ranking-poster/scripts
+python parse_intent.py "做一张 GitHub 上最火的十个 Skill 的图"
+```
+
+输出示例：
+```
+query       : Skill
+limit       : 10
+template    : None
+width       : 1080
+height      : 1440
+title_hint  :
+```
+
+解析不准时，**显式覆盖**而不是改解析器：
+- `--query "agent skill"` 覆盖搜索词
+- `--limit 15` 覆盖数量
+- `--template a|b|c` 覆盖模板
+- `--width 1920 --height 1080` 覆盖画幅
+
+### 第 2 步：一键出图（推荐）
+
+```bash
+python make_poster.py "做一张 GitHub 上最火的十个 Skill 的图" \
+    --outdir <workspace>/output --all-templates --svg
+```
+
+常用参数：
+
+| 参数 | 说明 |
+|---|---|
+| `--all-templates` | 三套模板全出（默认只出解析出的那套；没指定风格时也出三套） |
+| `--template a\|b\|c` | 只出指定模板 |
+| `--svg` | 同时输出 SVG 矢量版 |
+| `--desc-file desc.txt` | 提供中文说明，每行一条，与仓库顺序对应 |
+| `--scope skill\|repo\|auto` | 统计口径，默认 auto（按搜索词判断） |
+| `--keep-all` | 不过滤任何仓库 |
+
+### 第 3 步：审阅数据，补中文说明
+
+抓取完成后先看数据：
+
+```bash
+cat <输出目录>/<日期>-<主题>-数据快照.json
+```
+
+**关键要求**：`desc` 字段为空时，图上会直接显示英文原始描述。要么用 `--desc-file` 传中文说明，
+要么用下面这段脚本基于英文描述自动生成中文说明，再回填：
+
+```python
+# 为每个仓库写一句中文说明，直接改 data.json 的 desc 字段
+import json
+M = {
+  "andrej-karpathy-skills": "一份 CLAUDE.md，沉淀 Karpathy 对 LLM 编程陷阱的判断",
+  "humanizer": "抹去 AI 写作痕迹，让文字重新具备人味儿",
+}
+p = "<数据快照.json>"
+d = json.load(open(p, encoding="utf-8"))
+for it in d["items"]:
+    it["desc"] = M.get(it["name"], it.get("desc") or it.get("desc_en", ""))
+json.dump(d, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+```
+
+改完数据后重新渲染（跳过抓取）：
+
+```bash
+python render_poster.py --data <数据快照.json> --template c \
+    --out <输出目录>/<文件名>.png \
+    --title1 "GitHub 上最火的" --title2 "10 个 Skill" \
+    --subtitle "10 个独立技能 · 按仓库 Star 实时降序" \
+    --kicker "独立 Skill 精选" --scope "仅单一技能独立仓库"
+```
+
+### 第 4 步：验收
+
+用 ViewImage 打开每张 PNG，确认：
+- 10 条（或指定数量）全部可见，没有被裁切
+- 标题两行没有溢出
+- 描述是中文、没有明显乱码
+- 环形进度 / 条形图长度合理
+
+## 三套模板
+
+| 模板 | 代号 | 气质 | 适用场景 |
+|---|---|---|---|
+| 暗色终端风 | `a` | 深墨绿底 + 荧光绿，代码编辑器质感，条形图 | 开发者社区、掘金/CSDN、技术公众号 |
+| 纸面编辑部风 | `b` | 米白纸纹 + 衬线标题 + 朱红点缀，杂志目录页 | 公众号深度长文、需要留白与阅读质感 |
+| 现代卡片数据风 | `c` | 深靛蓝渐变 + 玻璃拟态卡片 + 环形进度 + 领域分布条 | 小红书/朋友圈、信息流场景 |
+
+**画幅**：竖版 3:4（1080×1440，2 倍输出 2160×2880）默认；横版 1920×1080；方形 1080×1080。
+
+## 品牌标识
+
+**默认显示「大象AI Lab」标识**，位于左上角，形状为几何抽象象头（对称大耳 + 象鼻 + 象牙 + 镂空双眼）
++ 字标。标识采用 `currentColor`，自动跟随各模板主色适配。
+
+- 素材：`assets/logo.svg`（含 path 源码，可直接内联）
+- 渲染器自动注入，无需手动传参
+- 改品牌名：`--brand "XX"`
+- 关闭标识：`--no-brand`
+- 图形标尺寸：`--logo-size 30`（默认）
+- 素材库副本：`E:/wkdir/Knowledge/SmartBrain/01-素材库/图片素材/品牌与Logo/大象AI Lab/`
+  （SVG + 白/墨黑/品牌绿/品牌红 四种 PNG）
+
+**Logo 位置各模板不同**（已固化，不要改）：
+- 模板 A：右上角，与终端窗口控件同行
+- 模板 B：左上角刊头，与「GITHUB ·」并置
+- 模板 C：左上角品牌行，「大象AI Lab」与「GITHUB ·」之间有竖线分隔
+
+## 技术要点（这些是踩过坑的，别改回去）
+
+- **用 GraphQL 不用 REST**。REST 判 10 个仓库要 20+ 次请求（每个仓库 2 次：仓库信息 + 目录列表），
+  且大目录列表读取会 `IncompleteRead` 中断。GraphQL 的 `search` + `object(expression:"HEAD:")`
+  一次请求拿全部：star/fork/描述/license/topics/语言/根目录全部条目。
+- **GraphQL 变量类型要显式**。`gh api graphql --raw-field` 会把 `$n: Int!` 传成字符串导致类型校验失败，
+  所以本脚本直接走 HTTP + JSON body，不经过 gh CLI 的参数解析。
+- **`gh api graphql` 不能用 `-f query=`**（会被当成变量名），要用 `--raw-field`。
+- **GraphQL 偶发 502**，脚本已内置指数退避重试（3 次），别删。
+- **`object(expression:)` 字段在 Repository 层，不在 `defaultBranchRef` 里**。写错会报
+  `Field 'object' doesn't exist on type 'Ref'`。
+- **判定「技能合集」靠 `skills/` 子目录数量**，不是靠仓库名：
+  `skills/` ≥ 4 个子项 => 合集（anthropics/skills=19、superpowers=15、ECC=329）；
+  1~3 个 => 单一技能包（taste-skill=2、security-audit-skill=1）。
+  仓库名带 `-skills` 是**辅助**信号，权重最低——`andrej-karpathy-skills` 名字带复数但实际是单一技能。
+- **认证**：脚本依次尝试 `GITHUB_TOKEN` 环境变量 → `gh auth token` → 匿名。
+  没登录会直接失败，此时提示用户执行 `gh auth login`。
+
+## 统计口径
+
+- **`skill` 严格口径**：排除技能合集/框架库、精选列表（awesome-*）、教程书籍型、无技能特征的仓库。
+  用于「最火的 Skill 榜单」这类需求。
+- **`repo` 通用口径**：只排除精选列表与 fork/归档仓库，合集与普通项目都保留。
+  用于「最火的 Python 库」「最火的 AI Agent 框架」这类需求。
+
+`auto` 会按搜索词判断：含 skill / agent skill / 插件 => skill 口径，否则 repo 口径。
+
+**为什么必须区分**：`morluto/rea`(510k)、`mattpocock/skills`(357k)、`obra/superpowers`(344k)、
+`anthropics/skills`(212k) 这类是技能**合集**，与「十大 Skill」的语义不符。
+
+## 输出目录结构
+
+```
+output/20261225-Skill-10/
+├── 20261225-Skill-10-模板A-暗色终端.png      2160×2880
+├── 20261225-Skill-10-模板A-暗色终端.svg      矢量版（foreignObject，文字可编辑）
+├── 20261225-Skill-10-模板B-纸面编辑部.png
+├── 20261225-Skill-10-模板B-纸面编辑部.svg
+├── 20261225-Skill-10-模板C-卡片数据.png
+├── 20261225-Skill-10-模板C-卡片数据.svg
+├── 20261225-Skill-10-数据快照.json            原始数据 + 快照时刻
+└── 20261225-Skill-10-说明.md                  榜单表格 + 来源说明
+```
+
+**SVG 说明**：采用 `foreignObject` 内嵌 HTML，文字是真矢量可改。但 Inkscape 等部分设计软件对
+foreignObject 支持有限——跨软件编辑请用 PNG；浏览器/Figma/现代 Markdown 渲染器中完全正常。
+
+## 渲染环境
+
+脚本自动按顺序查找渲染器：playwright 的 `chrome-headless-shell` → playwright 的 `chrome` →
+系统 Chrome → Edge → macOS Chrome。
+找不到时报错并提示安装（`npx playwright install chromium` 或装 Chrome/Edge）。
+
+**必须带的 chromium 参数**（少了会 GPU 进程崩溃）：
+`--no-sandbox --disable-gpu --disable-gpu-compositing --disable-software-rasterizer --in-process-gpu`
+
+## 脚本清单
+
+| 脚本 | 作用 |
+|---|---|
+| `parse_intent.py` | 自然语言 → 结构化参数（query/limit/template/画幅） |
+| `fetch_github_data.py` | GraphQL 抓取 + 口径过滤 + 自动分类 |
+| `render_poster.py` | 数据 + 模板 → HTML → PNG/SVG |
+| `make_poster.py` | 一键串联全流程 + 生成说明文档 |
+
+单独调用各阶段：
+
+```bash
+python fetch_github_data.py --query "agent skill" --limit 10 --scope skill --out data.json
+python render_poster.py --data data.json --template a --out out.png
+python render_poster.py --data data.json --template a --out out.svg
+```
+
+## 常见问题
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| `HTTP 502` | GitHub GraphQL 抖动 | 脚本已自动重试 3 次，仍失败则稍后重试 |
+| `GraphQL 请求失败` + 401/403 | token 无效 | `gh auth login` 重新登录 |
+| 只抓到 2-3 个仓库 | 口径过严 | 加 `--scope repo` 或 `--keep-all` |
+| 图上显示英文描述 | 未提供中文说明 | 用 `--desc-file` 或回填 `desc` 字段后重渲染 |
+| 条目被裁切 | 条数过多或描述过长 | 减少 `--limit`，或缩短中文描述 |
+| 渲染器找不到 | 未装 Chrome/Edge | `npx playwright install chromium` |
