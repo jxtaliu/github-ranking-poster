@@ -268,6 +268,49 @@ def test_tag_guess():
                                description="Leaked system prompts", topics=[]))
           == "提示词 / 逆向")
 
+    # —— 打标引擎回归：分词 + 词边界，旧版子串匹配会误判 ——
+    check("子串误伤: archive 不再判成「安全」",
+          guess_tag(dict(name="demo", description="Keeps a local archive of prompts",
+                         topics=[])) != "安全")
+    check("子串误伤: docker 不再判成「写作」",
+          guess_tag(dict(name="demo", description="A docker compose stack",
+                         topics=[])) != "写作")
+    check("子串误伤: build 不再判成「设计」",
+          guess_tag(dict(name="demo", description="A tool to build things fast",
+                         topics=[])) != "设计")
+    check("子串误伤: rapid 不再判成「工具」",
+          guess_tag(dict(name="demo", description="A rapid prototype kit",
+                         topics=[])) != "工具")
+    check("子串误伤: robot 不再判成「工具」",
+          guess_tag(dict(name="demo", description="A robot simulation sandbox",
+                         topics=[])) != "工具")
+    check("子串误伤: client 不再判成「工具」",
+          guess_tag(dict(name="demo", description="A graphql client library",
+                         topics=[])) != "工具")
+    check("子串误伤: notebook 不再判成「写作」",
+          guess_tag(dict(name="demo", description="A jupyter notebook for data",
+                         topics=[])) != "写作")
+    check("PPT 技能 => 幻灯片",
+          guess_tag(dict(name="ppt-master",
+                         description="AI turns documents into native PowerPoint decks",
+                         topics=[])) == "幻灯片")
+    check("PPT 技能 => 幻灯片（slides）",
+          guess_tag(dict(name="frontend-slides",
+                         description="Create beautiful slides on the web",
+                         topics=[])) == "幻灯片")
+    check("推理引擎 => 推理部署",
+          guess_tag(dict(name="vllm", description="memory-efficient inference engine",
+                         topics=[])) == "推理部署")
+    check("微调工具 => 模型训练",
+          guess_tag(dict(name="LlamaFactory", description="Efficient Fine-Tuning of LLMs",
+                         topics=[])) == "模型训练")
+    check("深度学习框架 => 深度学习",
+          guess_tag(dict(name="pytorch", description="dynamic neural networks in Python",
+                         topics=[])) == "深度学习")
+    check("爬虫库 => 爬虫 / 抓取",
+          guess_tag(dict(name="crawl4ai", description="Web scraping and extraction",
+                         topics=[])) == "爬虫 / 抓取")
+
 
 def test_logo_asset():
     print("\n[7] 品牌标识素材")

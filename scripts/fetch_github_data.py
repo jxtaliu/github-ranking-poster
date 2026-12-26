@@ -189,6 +189,55 @@ def _fetch_one_dir(r, token):
     return r
 
 
+
+def rest_dir_entries(full_name, path="", token=None):
+    """用 REST /contents 取某目录下的条目名列表，失败返回空列表。"""
+    import urllib.parse
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "github-ranking-poster",
+    }
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    url = "https://api.github.com/repos/%s/contents/%s" % (
+        full_name, urllib.parse.quote(path))
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=40) as resp:
+            data = json.loads(resp.read().decode())
+        if isinstance(data, list):
+            return [x.get("name", "") for x in data if isinstance(x, dict)]
+    except Exception:
+        pass
+    return []
+
+
+def enrich_dirs_rest(repos, workers=4):
+    """匿名模式补齐目录信息：根目录条目 / SKILL.md / skills/ 计数 / 打包文件。
+
+    GraphQL 需要认证，匿名只能用 REST /contents：
+      https://api.github.com/repos/<owner>/<repo>/contents/
+    限流 60 次/小时，只查必要的数量。
+    """
+    import concurrent.futures
+
+    def one(r):
+        names = rest_dir_entries(r["full_name"])
+        r["_root_entries"] = names
+        r["_has_skill_md"] = "SKILL.md" in names
+        if "skills" in names:
+            r["_skills_count"] = len(rest_dir_entries(r["full_name"], "skills"))
+        if ".agents" in names:
+            r["_agents_count"] = len(rest_dir_entries(r["full_name"], ".agents"))
+        if "pyproject.toml" in names or "setup.py" in names:
+            r["_has_pkg"] = True
+        return r
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        list(ex.map(one, repos))
+    return repos
+
+
 def enrich_dirs(repos, token, workers=6):
     """并发补齐目录信息（skills/ 计数、根目录条目、SKILL.md、打包文件）。
 
@@ -391,16 +440,112 @@ def classify(repo, scope, langs=None, must_mention=None):
     return False, "无技能特征"
 
 
+
+# ---------------- 打标匹配引擎 ----------------
+# 历史实现直接用 `key in blob` 做子串匹配，会把无关仓库误分类：
+#   "cve"   命中 archive      -> PPT 技能被标成「安全」
+#   "paper" 命中 paperX       -> PPT 技能被标成「研究」
+#   "doc"   命中 docker       -> 被标成「写作」
+#   "ui"    命中 build/guide  -> 被标成「设计」
+#   "api"   命中 rapid        -> 被标成「工具」
+#   "bot"   命中 robot        -> 被标成「工具」
+#   "cli"   命中 client       -> 被标成「工具」
+#   "book"  命中 notebook     -> 被标成「写作」
+# 现在改为「分词 + 词边界」匹配：短词只认整词，长词才允许前缀/包含。
+import re as _re
+
+_TOKEN_RE = _re.compile(r"[a-z0-9]+")
+# 这些短词只能整词匹配，否则会误伤相邻词
+_EXACT_ONLY = {"cve", "ui", "ux", "rag", "api", "doc", "book", "news", "bot", "cli"}
+
+
+def _tokens(text):
+    """把文本切成单词序列（英文/数字），中文关键词另行处理。"""
+    return _TOKEN_RE.findall((text or "").lower())
+
+
+def _key_score(key, tokens):
+    """关键词在词序列中的匹配强度：0=不匹配, 2=包含, 3=前缀, 4=整词。"""
+    if not key:
+        return 0
+    k = key.lower()
+    if _re.search(r"[\u4e00-\u9fff]", k):
+        return 0                      # 中文关键词走 _cn_match
+    best = 0
+    for t in tokens:
+        if t == k:
+            best = max(best, 4)
+        elif k in _EXACT_ONLY:
+            continue
+        elif len(k) >= 4 and t.startswith(k):
+            best = max(best, 3)
+        elif len(k) >= 5 and k in t:
+            best = max(best, 2)
+    return best
+
+
+def _match_key(key, tokens, blob):
+    """单个关键词是否命中。多词关键词（web framework / design-doc）要求各部分都命中。"""
+    if not key:
+        return False
+    k = key.lower()
+    if _re.search(r"[\u4e00-\u9fff]", k):
+        return k in blob
+    parts = [p for p in _re.split(r"[\s\-_]+", k) if p]
+    if len(parts) > 1:
+        return all(_match_key(p, tokens, blob) for p in parts)
+    return _key_score(k, tokens) > 0
+
+
+def _first_tag(repo, rules):
+    """按规则顺序返回第一个命中的分类（顺序即优先级）。"""
+    blob = " ".join([
+        repo.get("name", ""),
+        repo.get("description") or "",
+        " ".join(repo.get("topics") or []),
+    ]).lower()
+    tokens = _tokens(blob)
+    for tag, keys in rules:
+        for k in keys:
+            if _match_key(k, tokens, blob):
+                return tag
+    return "其他"
+
 # ---------------- 自动分类标签 ----------------
 TAG_RULES = [
-    ("安全", ["security", "audit", "pentest", "vulnerab", "cve", "threat", "redteam", "soc2", "osv"]),
-    ("架构", ["architect", "archify", "schema", "infra", "topolog", "design-doc"]),
-    ("知识图谱", ["knowledge", "rag", "memory", "context", "wiki", "graphify", "graph"]),
-    ("研究", ["research", "search", "scrap", "survey", "paper", "academic", "arxiv", "news"]),
-    ("写作", ["writ", "copy", "blog", "humaniz", "ghostwrit", "seo", "markdown", "book", "doc"]),
-    ("设计", ["design", "ui", "ux", "frontend", "css", "taste", "impeccable", "style", "pixel", "svg"]),
-    ("工程规范", ["guideline", "karpathy", "ponytail", "review", "refactor", "lint", "test", "perf", "commit"]),
-    ("工具", ["tool", "cli", "api", "mcp", "plugin", "extension", "bridge", "bot", "agent"]),
+    # —— 顺序即优先级：具体领域在前，泛化词（工具/写作/设计）在后 ——
+    ("安全", ["security", "audit", "pentest", "vulnerab", "cve", "threat",
+              "redteam", "soc2", "osv", "encryption", "cryptograph"]),
+    ("架构", ["architect", "archify", "schema", "infra", "topolog",
+              "design-doc", "orchestrat", "middleware"]),
+    ("聊天界面", ["webui", "chat ui", "chatbot", "chat assistant",
+                  "conversation ui", "chat interface"]),
+    ("推理部署", ["vllm", "sglang", "gguf", "ggml", "ollama", "onnx", "triton",
+                  "tensorrt", "quantiz", "inference", "serving", "llamacpp"]),
+    ("模型训练", ["finetun", "finetuning", "fine-tune", "fine-tuning", "lora",
+                  "peft", "rlhf", "pretrain", "distill", "trainer", "training",
+                  "sft", "accelerate", "deepspeed", "megatron", "unsloth"]),
+    ("深度学习", ["pytorch", "tensorflow", "keras", "jax", "deep-learning",
+                  "deep learning", "neural", "diffusers", "cnn", "transformer",
+                  "gradient", "backprop"]),
+    ("爬虫 / 抓取", ["crawl", "scrap", "spider", "crawler", "harvest"]),
+    ("幻灯片", ["ppt", "pptx", "powerpoint", "slides", "slide", "deck",
+                "presentation", "slideshow"]),
+    ("知识图谱", ["knowledge", "knowledge-graph", "rag", "wiki", "graphify",
+                  "graph", "vector", "embedding", "retrieval", "memory", "context"]),
+    ("研究", ["research", "search", "survey", "paper", "academic",
+              "arxiv", "news", "dataset", "benchmark"]),
+    ("写作", ["writ", "copy", "blog", "humaniz", "ghostwrit", "seo", "markdown",
+              "book", "document", "translat", "proofread"]),
+    ("数据与文档", ["dataframe", "pandas", "numpy", "polars",
+                    "ocr", "docling", "mineru", "pdf", "parser", "layout",
+                    "data-analysis", "data processing", "etl"]),
+    ("设计", ["design", "ui", "ux", "frontend", "css", "taste", "impeccable",
+              "style", "pixel", "svg", "figma", "theme", "template"]),
+    ("工程规范", ["guideline", "karpathy", "ponytail", "review", "refactor",
+                  "lint", "test", "perf", "commit", "best-practice"]),
+    ("工具", ["tool", "cli", "api", "mcp", "plugin", "extension", "bridge",
+              "bot", "agent", "automation", "workflow"]),
 ]
 
 
@@ -658,58 +803,22 @@ def guess_domain_tag(repo):
 
 def guess_tech_tag(repo):
     """编程语言 / 生态主题专用分类。"""
-    blob = " ".join([
-        repo.get("name", ""),
-        repo.get("description") or "",
-        " ".join(repo.get("topics") or []),
-    ]).lower()
-    for tag, keys in TECH_TAG_RULES:
-        for k in keys:
-            if k in blob:
-                return tag
-    return "其他"
+    return _first_tag(repo, TECH_TAG_RULES)
 
 
 def guess_agent_tag(repo):
     """Claude / Agent 生态专用分类。"""
-    blob = " ".join([
-        repo.get("name", ""),
-        repo.get("description") or "",
-        " ".join(repo.get("topics") or []),
-    ]).lower()
-    for tag, keys in AGENT_TAG_RULES:
-        for k in keys:
-            if k in blob:
-                return tag
-    return "其他"
+    return _first_tag(repo, AGENT_TAG_RULES)
 
 
 def guess_lib_tag(repo):
     """库榜单专用分类：按功能领域划分。"""
-    blob = " ".join([
-        repo.get("name", ""),
-        repo.get("description") or "",
-        " ".join(repo.get("topics") or []),
-    ]).lower()
-    for tag, keys in LIB_TAG_RULES:
-        for k in keys:
-            if k in blob:
-                return tag
-    return "其他"
+    return _first_tag(repo, LIB_TAG_RULES)
 
 
 def guess_tag(repo):
     """按名称 + 描述 + topics 推断分类标签。"""
-    blob = " ".join([
-        repo.get("name", ""),
-        repo.get("description") or "",
-        " ".join(repo.get("topics") or []),
-    ]).lower()
-    for tag, keys in TAG_RULES:
-        for k in keys:
-            if k in blob:
-                return tag
-    return "其他"
+    return _first_tag(repo, TAG_RULES)
 
 
 # 库榜单专用分类：按功能领域划分，比通用规则更贴合
@@ -789,12 +898,16 @@ def main():
         ap.error("必须提供 --query / --repos / --topic 之一")
 
     token = get_token()
-    if not token:
-        print("! 未找到 GitHub 凭据。匿名 GraphQL 会立即失败，"
-              "请设置 GITHUB_TOKEN 或执行 gh auth login。", file=sys.stderr)
-        sys.exit(2)
+    anon = not token
+    if anon:
+        # 匿名模式：GraphQL 必须认证，但 REST 搜索可以匿名调用。
+        # 代价是限流更严（search 10 次/分钟、core 60 次/小时），字段也更少。
+        print("! 未找到 GitHub 凭据，改用匿名 REST 抓取"
+              "（限流较低，建议设置 GITHUB_TOKEN 或执行 gh auth login）。",
+              file=sys.stderr)
 
-    print(f"· 抓取中（{'gh CLI' if _gh_ok() else 'REST'}，scope={args.scope}）...")
+    mode = "gh CLI" if _gh_ok() else ("匿名 REST" if anon else "REST")
+    print(f"· 抓取中（{mode}，scope={args.scope}）...")
 
     if args.repos:
         names = [r.strip() for r in args.repos.split(",") if r.strip()]
@@ -824,6 +937,28 @@ def main():
                 q += " sort:stars-desc"
                 # 每条查询多取一些，避免高星项目被单查询的截断挤掉
                 per_q = min(max(args.limit * 8, 60), 100) if len(queries) > 1 else args.limit
+                if anon:
+                    # 匿名模式：GraphQL 需要认证，直接走 REST 搜索
+                    for r in rest_search(q.replace(" sort:stars-desc", ""), token,
+                                         per_page=per_q):
+                        repos.append({
+                            "full_name": r["full_name"], "name": r["name"],
+                            "owner": r["owner"]["login"],
+                            "stargazers_count": r["stargazers_count"],
+                            "forks_count": r["forks_count"],
+                            "description": r.get("description") or "",
+                            "created_at": r["created_at"][:10],
+                            "homepage": r.get("homepage") or "",
+                            "is_archived": r.get("archived", False),
+                            "is_fork": r.get("fork", False),
+                            "license": ((r.get("license") or {}).get("spdx_id")) or "-",
+                            "language": r.get("language") or "-",
+                            "topics": r.get("topics") or [],
+                            "_has_skill_md": False, "_root_entries": [],
+                            "_skills_count": 0, "_agents_count": 0, "_has_pkg": False,
+                        })
+                    total = max(total, len(repos))
+                    continue
                 got, cnt = search_graphql(q, per_q, token)
                 total = max(total, cnt)
                 repos += got
@@ -846,7 +981,7 @@ def main():
                     "license": ((r.get("license") or {}).get("spdx_id")) or "-",
                     "language": r.get("language") or "-", "topics": r.get("topics") or [],
                     "_has_skill_md": False, "_root_entries": [],
-                    "_skills_count": 0, "_agents_count": 0,
+                    "_skills_count": 0, "_agents_count": 0, "_has_pkg": False,
                 })
 
     # 去重 + 排序
@@ -873,12 +1008,18 @@ def main():
                 # 直接查整个池的目录太慢，预筛后通常只剩几十个。
                 pre = [r for r in uniq if domain_skill_prefilter(r, args.domain_skill)]
                 print(f"· 预筛出 {len(pre)} 个候选，补齐目录信息...")
-                enrich_dirs(pre, token, workers=args.workers)
+                if anon:
+                    enrich_dirs_rest(pre)
+                else:
+                    enrich_dirs(pre, token, workers=args.workers)
                 uniq = pre
             else:
                 need = uniq[: args.limit * factor]
                 print(f"· 补齐目录信息（{len(need)} 个仓库，分批查询）...")
-                enrich_dirs(need, token, workers=args.workers)
+                if anon:
+                    enrich_dirs_rest(need)
+                else:
+                    enrich_dirs(need, token, workers=args.workers)
                 uniq = need + uniq[args.limit * factor:]
         langs = {l.strip() for l in args.lang.split(",") if l.strip()}
         domain = args.domain_skill.strip().lower()

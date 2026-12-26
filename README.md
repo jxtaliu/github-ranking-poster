@@ -97,7 +97,7 @@ python scripts/render_poster.py --data data.json --template a --out out.svg
 
 ## 前置条件
 
-**1. GitHub 凭据（必需）**
+**1. GitHub 凭据（可选但强烈建议）**
 
 ```bash
 gh auth login                 # 推荐，5000 次/小时
@@ -105,7 +105,8 @@ gh auth login                 # 推荐，5000 次/小时
 export GITHUB_TOKEN=ghp_xxx
 ```
 
-匿名 GraphQL 会直接失败（配额仅 60 次/小时）。
+没登录也能跑：脚本会自动退回**匿名 REST 搜索**（search 10 次/分钟、core 60 次/小时），
+只是额度紧、字段少。GraphQL 匿名调用会直接 401，所以登录后走 GraphQL 更稳。
 
 **2. Chrome / Chromium（必需）**
 
@@ -119,6 +120,21 @@ npx playwright install chromium    # 若已有 Chrome/Edge 则无需
 **3. Python 3.9+** — 无第三方依赖，纯标准库。
 
 ---
+
+## 分类标签
+
+榜单上的「领域」标签由打标引擎自动推断。引擎做的是**分词 + 词边界**匹配，
+而不是朴素的子串匹配——否则 `cve` 会命中 `archive`、`doc` 会命中 `docker`、
+`ui` 会命中 `build`，一堆 PPT 技能会被标成「安全」「写作」「设计」。
+
+规则顺序即优先级，具体领域排在泛化词之前：
+
+```
+安全 · 架构 · 聊天界面 · 推理部署 · 模型训练 · 深度学习 · 爬虫/抓取 ·
+幻灯片 · 知识图谱 · 研究 · 写作 · 数据与文档 · 设计 · 工程规范 · 工具
+```
+
+自动标签只到「领域」粒度；要更细的分类，在数据快照里改 `tag` 字段后重渲染。
 
 ## 统计口径
 
@@ -265,8 +281,9 @@ github-ranking-poster/
 ## 测试
 
 ```bash
-python tests/test_e2e.py --offline    # 离线：解析/口径/分类/渲染（54 项）
-python tests/test_e2e.py              # 完整：含实时抓取（60 项）
+python tests/test_e2e.py --offline    # 离线：解析/口径/分类/渲染（含打标回归）
+python tests/test_e2e.py              # 完整：含实时抓取
+python tests/test_tagging.py          # 分类标签回归（29 项，不联网）
 ```
 
 CI 在每次 push / PR 时自动跑两个 job：

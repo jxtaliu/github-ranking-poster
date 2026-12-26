@@ -8,6 +8,24 @@
 
 ## [Unreleased]
 
+### 修复
+- **分类标签误判**：打标引擎从朴素子串匹配（`key in blob`）改为分词 + 词边界匹配。
+  `cve`→archive、`doc`→docker、`ui`→build、`api`→rapid、`bot`→robot、
+  `cli`→client、`book`→notebook 造成的误判全部消失。
+  新增回归测试 `tests/test_tagging.py`（29 项），并把打标回归用例并入 `tests/test_e2e.py` 的离线套件，CI 会一并执行。
+- **页脚数据来源**：模板页脚原先硬编码「GitHub GraphQL API」，
+  现支持 `render_poster.py --source` 显式标注实际来源。
+
+### 增强
+- **无 token 也能跑**：`fetch_github_data.py` 在找不到 GitHub 凭据时不再直接退出，
+  自动退回匿名 REST 搜索（`rest_search` + `rest_dir_entries` 补目录信息），
+  并在日志中提示限流更低、建议登录。
+- **新增分类**：幻灯片 / 深度学习 / 模型训练 / 推理部署 / 数据与文档 / 爬虫 / 抓取 / 聊天界面，
+  并按「具体领域优先」重排 `TAG_RULES` 顺序。
+
+
+## [Unreleased]
+
 ### 计划中
 - 支持自定义品牌标识（目前仅内置「大象AI Lab」）
 - 增加横向 16:9 与方形 1:1 的模板适配（渲染器已支持参数，模板尚未逐一定制排版）
