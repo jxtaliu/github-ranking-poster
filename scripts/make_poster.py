@@ -170,8 +170,10 @@ def main():
     ap.add_argument("--max-age-days", type=int, default=0,
                     help="热度榜只保留创建于 N 天内的项目（0 = 不限）")
     ap.add_argument("--metric", default="contributors",
-                    choices=["contributors", "commits", "merged_prs"],
-                    help="活跃度模式的主指标，默认 contributors")
+                    choices=["contributors", "commits", "merged_prs", "stars",
+                             "velocity"],
+                    help="活跃度/热度模式的主指标，默认 contributors。"
+                         "velocity=Star 增速（热度榜用），stars=累计 Star")
     ap.add_argument("--since", default="", help="活跃度统计起始日期，默认当月 1 日")
     ap.add_argument("--topics", default="", help="活跃度模式的主题列表（逗号分隔）")
     ap.add_argument("--max-pages", type=int, default=25,
@@ -268,7 +270,9 @@ def main():
     subtitle_text = f"{limit} 个项目 · 按 Star 实时降序"
     metric_name = "stars"
     if args.hot:
-        metric_name = "velocity"
+        # --metric 可覆盖（默认 velocity）；其它取值表示「按该指标渲染」，
+        # 但取数仍按增速排序（fetch_hot_data 固定这个口径）
+        metric_name = args.metric if args.metric != "contributors" else "velocity"
         win_start = args.since or datetime.date.today().replace(day=1).isoformat()
         scope_text = (f"Star 增速（累计 Star ÷ 项目年龄），"
                       f"副指标为 {win_start} 至今的合并 PR 与提交数")
