@@ -248,6 +248,45 @@ GitHub 上没有有意义的官方仓库，搜出来的只会是第三方集成�
 
 回归测试：`python tests/test_tagging.py`（29 项，纯标准库）；同一批用例也已并入 `tests/test_e2e.py` 的离线套件，CI 会一并执行。
 
+## 主指标可切换（活跃度类榜单必用）
+
+榜单按什么排序，图上就该显示什么指标。默认主指标是 Star；
+做「本周 / 本月最活跃」这类榜单时，要把主指标换成活跃度数值，
+否则条形长度按 Star 画，看着就不像按活跃度排序的。
+
+`render_poster.py` 支持切换主指标：
+
+| 参数 | 说明 | 默认 |
+|---|---|---|
+| `--value-field` | 主指标字段（items 里的键） | `stars` |
+| `--value-label` | 主指标标签（表头、右侧数字下方） | `STAR` |
+| `--value-sub-field` | 次要指标字段 | `forks` |
+| `--value-sub-label` | 次要指标标签 | `FORKS` |
+| `--value-full` | 主指标用千分位精确显示（默认紧凑写法 12.3k） | 关 |
+
+切换后，**条形长度 / 右侧数字 / 表头标签 / KPI 汇总卡**全部跟着主指标走。
+
+例：做「本月提交数」活跃榜（数据里每项带 `month_commits` / `month_releases`）
+
+```bash
+python render_poster.py --data data.json --template a --out out.png \
+    --value-field month_commits --value-label "本月提交" \
+    --value-sub-field month_releases --value-sub-label "本月发版" --value-full
+```
+
+配套取数（一次请求拿到区间内的**精确提交总数**，用 Link 头的 last 页码）：
+
+```python
+import re, urllib.request
+def commits_since(repo, since):
+    url = f"https://api.github.com/repos/{repo}/commits?since={since}&per_page=1"
+    req = urllib.request.Request(url, headers={"User-Agent": "x"})
+    with urllib.request.urlopen(req) as r:
+        link = r.headers.get("Link") or ""
+    m = re.search(r'page=(\d+)>; rel="last"', link)
+    return int(m.group(1)) if m else 0
+```
+
 ## 输出目录结构
 
 ```

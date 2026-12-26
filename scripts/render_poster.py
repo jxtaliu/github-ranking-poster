@@ -84,6 +84,26 @@ def find_chrome():
 
 
 # ---------------- 工具函数 ----------------
+def fmt_value(n, compact=True):
+    """按主指标格式化数字。compact=True 用 12.3k 这种紧凑写法，False 用千分位。"""
+    try:
+        n = float(n)
+    except (TypeError, ValueError):
+        return "-"
+    if not compact:
+        return f"{int(n):,}"
+    return fmt_stars(n)
+
+
+def fmt_sub(v):
+    """次要指标（fork 数 / 发版数）格式化。"""
+    if v is None:
+        return ""
+    if isinstance(v, (int, float)):
+        return f"{int(v):,}"
+    return str(v)
+
+
 def fmt_stars(n):
     if n >= 1000:
         return f"{n / 1000:.1f}k"
@@ -104,15 +124,15 @@ def esc(s):
 
 # ---------------- 模板 A：暗色终端风 ----------------
 def template_a(items, meta, W, H, brand=""):
-    maxs = max(i["stars"] for i in items)
+    maxs = meta["value_max"]
     rows = []
     for it in items:
-        w = max(6.0, it["stars"] / maxs * 100)
+        w = max(6.0, it["_v"] / maxs * 100)
         rows.append(f'''<div class="row">
 <div class="no">{it["rank"]:02d}</div>
 <div class="txt"><div class="nm">{esc(it["name"])}</div><div class="ds">{esc(it["desc"] or it["desc_en"])}</div></div>
 <div class="bar"><i style="width:{w:.1f}%"></i></div>
-<div class="st">{fmt_stars(it["stars"])}<small>{it["forks"]:,} FORKS</small></div>
+<div class="st">{fmt_value(it["_v"], meta["value_compact"])}<small>{fmt_sub(it["_vsub"])} {esc(meta["value_sub_label"])}</small></div>
 </div>''')
     return f'''<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><style>
 *{{margin:0;padding:0;box-sizing:border-box}}html,body{{width:{W}px;height:{H}px}}
@@ -152,7 +172,7 @@ h1 span{{display:block;word-break:keep-all;overflow-wrap:normal}}
 <div class="chrome"><div class="dot d1"></div><div class="dot d2"></div><div class="dot d3"></div><div class="path">~/skills/<b>{meta["slug"]}</b>.md</div><div class="brandmark">{brand}</div></div>
 <div class="eyebrow"><div class="l">GitHub <i>·</i> {esc(meta["kicker"])}</div><div class="r">TOP {len(items)}</div></div>
 <h1><span>{esc(meta["title1"])}</span><span>{esc(meta["title2"])}</span></h1>
-<div class="meta"><div class="l">{esc(meta["subtitle"])}</div><div class="r">STAR (约)</div></div>
+<div class="meta"><div class="l">{esc(meta["subtitle"])}</div><div class="r">{esc(meta["value_label"])}</div></div>
 <div class="list">
 {"".join(rows)}
 </div>
@@ -168,8 +188,8 @@ def template_b(items, meta, W, H, brand=""):
 <div class="no">{it["rank"]:02d}</div>
 <div class="body"><div class="nm">{esc(it["name"])}<span class="owner">{esc(it["owner"])}</span></div>
 <div class="ds">{esc(it["desc"] or it["desc_en"])}</div>
-<div class="meta"><span class="cat">{esc(it.get("tag",""))}</span><span>{it["forks"]:,} FORKS</span></div></div>
-<div class="st"><b>{fmt_stars(it["stars"])}</b><span>STAR</span></div>
+<div class="meta"><span class="cat">{esc(it.get("tag",""))}</span><span>{fmt_sub(it["_vsub"])} {esc(meta["value_sub_label"])}</span></div></div>
+<div class="st"><b>{fmt_value(it["_v"], meta["value_compact"])}</b><span>{esc(meta["value_label"])}</span></div>
 </div>''')
     return f'''<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><style>
 *{{margin:0;padding:0;box-sizing:border-box}}html,body{{width:{W}px;height:{H}px}}
@@ -214,7 +234,7 @@ h1 .l2{{display:block;color:#b0342a}}
 <div class="title"><div class="kicker">{esc(meta["kicker_en"])}</div>
 <h1>{esc(meta["title1"])}<span class="l2">{esc(meta["title2"])}</span></h1>
 <div class="rule"></div>
-<div class="sub"><div class="l">{esc(meta["subtitle"])}</div><div class="r">STAR / 热度</div></div></div>
+<div class="sub"><div class="l">{esc(meta["subtitle"])}</div><div class="r">{esc(meta["value_label"])}</div></div></div>
 <div class="list">
 {"".join(rows)}
 </div>
@@ -246,17 +266,6 @@ CAT_COLORS = {
     "聊天界面": "#f9a8d4", "推理部署": "#67e8f9", "模型训练": "#a5b4fc",
     "深度学习": "#c084fc", "幻灯片": "#fcd34d", "数据与文档": "#5eead4",
     "爬虫 / 抓取": "#fb923c", "前端界面": "#7dd3fc",
-    # 音频领域分类
-    "语音克隆": "#c084fc", "TTS 语音合成": "#7dd3fc", "语音识别": "#5eead4",
-    "音乐生成": "#f9a8d4", "有声内容": "#fdba74", "音频处理": "#86efac",
-    "语音 Agent": "#fcd34d", "音频工具": "#a5b4fc",
-    # 大模型工具分类
-    "Agent 框架": "#c084fc", "模型服务 / 运行时": "#7dd3fc",
-    "开发工具 / SDK": "#5eead4", "Prompt / 上下文工程": "#f9a8d4",
-    "RAG / 知识": "#fb923c", "MCP / 工具协议": "#fcd34d",
-    "评测 / 可观测": "#86efac", "多模型编排": "#a5b4fc",
-    "Skills / 技能包": "#67e8f9", "工作流 / 低代码": "#fdba74",
-    "大模型工具": "#94a3b8", "桌面 / 电脑操作 Agent": "#fb923c",
 }
 
 
@@ -274,19 +283,19 @@ def template_c(items, meta, W, H, brand=""):
         f'<span class="n">{esc(t)}</span><span class="c">{len(a)}</span></div>'
         for t, a in cat_order
     )
-    maxs = max(i["stars"] for i in items)
+    maxs = meta["value_max"]
     rows = []
     for it in items:
         col = CAT_COLORS.get(it.get("tag") or "其他", "#94a3b8")
         circ = 2 * 3.14159265 * 21
-        dash = circ * (it["stars"] / maxs)
+        dash = circ * (it["_v"] / maxs)
         rows.append(f'''<div class="card" style="--col:{col}">
 <div class="ring"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="21" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="5"/><circle cx="26" cy="26" r="21" fill="none" stroke="{col}" stroke-width="5" stroke-linecap="round" stroke-dasharray="{dash:.1f} {circ:.1f}" transform="rotate(-90 26 26)"/></svg><div class="no">{it["rank"]:02d}</div></div>
 <div class="txt"><div class="nm">{esc(it["name"])}<span class="chip" style="color:{col};background:{col}1f;border-color:{col}44">{esc(it.get("tag") or "其他")}</span></div><div class="ds">{esc(it["desc"] or it["desc_en"])}</div></div>
-<div class="val"><div class="st">{fmt_stars(it["stars"])}</div><div class="pk">{it["forks"]:,} forks</div></div>
+<div class="val"><div class="st">{fmt_value(it["_v"], meta["value_compact"])}</div><div class="pk">{fmt_sub(it["_vsub"])} {esc(meta["value_sub_label"].lower())}</div></div>
 </div>''')
-    ts = sum(i["stars"] for i in items)
-    tf = sum(i["forks"] for i in items)
+    ts = sum(i["_v"] for i in items)
+    tf = sum(i["_vsub"] or 0 for i in items if isinstance(i["_vsub"], (int, float)))
     return f'''<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><style>
 *{{margin:0;padding:0;box-sizing:border-box}}html,body{{width:{W}px;height:{H}px}}
 body{{background:radial-gradient(1100px 620px at 14% -6%,rgba(99,102,241,.36),transparent 60%),radial-gradient(900px 560px at 96% 14%,rgba(14,165,233,.24),transparent 62%),radial-gradient(800px 700px at 50% 112%,rgba(168,85,247,.20),transparent 60%),linear-gradient(168deg,#0f172a 0%,#141a35 52%,#0b1120 100%);color:#eef2ff;font-family:"Microsoft YaHei","PingFang SC","Segoe UI",system-ui,sans-serif;overflow:hidden}}
@@ -338,8 +347,8 @@ h1 .grad{{background:linear-gradient(96deg,#a5b4fc 0%,#67e8f9 48%,#c4b5fd 100%);
 <h1><span>{esc(meta["title1"])}</span><span class="grad">{esc(meta["title2"])}</span></h1>
 <div class="sub">{esc(meta["subtitle"])}</div>
 <div class="kpis"><div class="kpi"><div class="k">入选项目</div><div class="v">{len(items)}<small>个</small></div></div>
-<div class="kpi"><div class="k">累计 STAR</div><div class="v">{fmt_big(ts)}<small>★</small></div></div>
-<div class="kpi"><div class="k">累计 FORKS</div><div class="v">{fmt_big(tf)}</div></div></div>
+<div class="kpi"><div class="k">累计 {esc(meta["value_label"])}</div><div class="v">{fmt_big(ts)}</div></div>
+<div class="kpi"><div class="k">累计 {esc(meta["value_sub_label"])}</div><div class="v">{fmt_big(tf)}</div></div></div>
 <div class="dist"><div class="dist-h"><div class="a">领域分布</div><div class="b">按入选数量</div></div>
 <div class="segbar">{segs}</div><div class="lgs">{legend}</div></div>
 <div class="list">
@@ -433,6 +442,13 @@ def main():
     ap.add_argument("--kicker-en", help="英文眉标")
     ap.add_argument("--scope", help="统计口径说明")
     ap.add_argument("--source", default="GitHub GraphQL API", help="数据来源标注")
+    ap.add_argument("--value-field", default="stars",
+                    help="主指标字段（items 里的键，如 stars / month_commits）")
+    ap.add_argument("--value-label", default="STAR", help="主指标标签")
+    ap.add_argument("--value-sub-field", default="forks", help="次要指标字段")
+    ap.add_argument("--value-sub-label", default="FORKS", help="次要指标标签")
+    ap.add_argument("--value-full", action="store_true",
+                    help="主指标用千分位精确显示（默认紧凑写法 12.3k）")
     ap.add_argument("--footer-right", default="", help="页脚右侧")
     ap.add_argument("--slug", default="top-10", help="模板 A 路径显示")
     ap.add_argument("--brand", default="大象AI Lab", help="品牌名，留空则不显示")
@@ -448,6 +464,14 @@ def main():
         sys.exit(1)
 
     snapshot = data.get("snapshot_at", "")
+    # 主指标：条形长度 / 右侧数字 / 表头标签 / KPI 汇总全部跟着它走
+    for it in items:
+        try:
+            it["_v"] = float(it.get(args.value_field) or 0)
+        except (TypeError, ValueError):
+            it["_v"] = 0.0
+        it["_vsub"] = it.get(args.value_sub_field)
+    vmax = max([it["_v"] for it in items] or [1.0]) or 1.0
     meta = {
         "title1": args.title1 or "GitHub 上全球",
         "title2": args.title2 or "最火的 10 个",
@@ -458,6 +482,10 @@ def main():
         "footer_right": args.footer_right or "",
         "snapshot_at": snapshot,
         "source": args.source,
+        "value_max": vmax,
+        "value_label": args.value_label,
+        "value_sub_label": args.value_sub_label,
+        "value_compact": not args.value_full,
         "slug": args.slug,
     }
 

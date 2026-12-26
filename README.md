@@ -121,6 +121,21 @@ npx playwright install chromium    # 若已有 Chrome/Edge 则无需
 
 ---
 
+## 主指标可切换
+
+榜单按什么排序，图上就显示什么指标。默认主指标是 Star，
+做活跃度类榜单（本周 / 本月最活跃）时用 `--value-field` 换成对应数值，
+条形长度、右侧数字、表头标签与 KPI 汇总卡会一起跟着变：
+
+```bash
+python scripts/render_poster.py --data data.json --template a --out out.png \
+    --value-field month_commits --value-label "本月提交" \
+    --value-sub-field month_releases --value-sub-label "本月发版" --value-full
+```
+
+配套参数：`--value-field` / `--value-label` / `--value-sub-field` /
+`--value-sub-label` / `--value-full`（千分位精确显示）。
+
 ## 分类标签
 
 榜单上的「领域」标签由打标引擎自动推断。引擎做的是**分词 + 词边界**匹配，
@@ -155,27 +170,6 @@ GitHub 上「最火」有两类仓库，量级差 3 倍以上，必须区分：
   （`pyproject.toml` / `setup.py`），并排除教程/清单/应用型项目。
   用于「最火的 Python 库」「最火的 Go 库」。
 - `--scope auto`（默认）：按搜索词自动判断（库/框架类 → library，skill 类 → skill）。
-
-**大模型工具口径（`--llm-tools`）**
-
-严格口径，三层过滤：
-1. 必须沾大模型核心（llm / agent / mcp / 推理 / prompt / 模型服务…）
-2. 排除邻域（图像生成、视频、音频、3D、游戏、笔记、办公套件、精选列表…）
-3. 仅靠协议词（mcp / tool use）命中的不算数
-
-适合「本月最值得关注的大模型工具」这类选题。
-配合 `--query "llm created:>2026-12-01"` 可按时间窗口筛选。
-
-**制作类主题（两种口径）**
-
-| 口径 | 何时用 | 要求 |
-|---|---|---|
-| `--domain-skill` | 话里提到「Skill / 技能」 | 既是该领域，又是 Skill 形态 |
-| `--domain-only` | 话里说「项目 / 工具 / 库 / 应用」 | 只要求沾该领域 |
-
-支持 8 个领域：ppt / poster / video / image / website / document / chart / audio。
-自动分流，说「最火的10大制作音频项目」会走 domain-only，
-说「10 个最火的 PPT 制作 Skill」会走 domain-skill。
 
 **制作类主题（domain-skill 口径）**
 
