@@ -84,8 +84,27 @@ def find_chrome():
 
 
 # ---------------- 工具函数 ----------------
-def fmt_value(n, compact=True):
+def fmt_velocity(n):
+    """增速专用格式：统一成「一位小数 + /天」，不分 k 与否。
+
+    增速是比率不是计数，3980/天 与 962.2/天 用同一套写法才不割裂
+    （原本一个显示 4.0k、一个显示 962.2）。
+    """
+    try:
+        n = float(n)
+    except (TypeError, ValueError):
+        return "-"
+    if n >= 10000:
+        return f"{n / 1000:.1f}k"
+    if n.is_integer():
+        return f"{int(n)}"
+    return f"{n:.1f}"
+
+
+def fmt_value(n, compact=True, metric="stars"):
     """按主指标格式化数字。compact=True 用 12.3k 这种紧凑写法，False 用千分位。"""
+    if metric == "velocity":
+        return fmt_velocity(n)
     try:
         n = float(n)
     except (TypeError, ValueError):
@@ -128,7 +147,32 @@ METRIC_PRESETS = {
         "field": "merged_prs", "label": "MERGED PRs",
         "sub_field": "contributors_dec", "sub_label": "CONTRIBUTORS",
     },
+    # Star 增速：stars ÷ 项目年龄（天）。字段由抓取脚本预先算好存为 velocity。
+    # 含义是「平均每天涨多少星」，比累计 Star 更能反映起量速度。
+    "velocity": {
+        "field": "velocity", "label": "STAR/DAY",
+        "sub_field": "merged_prs", "sub_label": "本月合并PR",
+    },
 }
+
+
+def ensure_meta(meta):
+    """补全模板可能直接索引、但调用方未必提供的 meta 字段。
+
+    模板函数可能被外部直接调用（测试、第三方集成），
+    这时 meta 只带部分字段，缺字段会直接 KeyError。
+    """
+    metric = meta.get("metric", "stars")
+    p = METRIC_PRESETS.get(metric, METRIC_PRESETS["stars"])
+    meta.setdefault("metric", metric)
+    meta.setdefault("value_label", p["label"])
+    meta.setdefault("value_sub_label", p["sub_label"])
+    meta.setdefault("value_compact", True)
+    meta.setdefault("value_max", 1.0)
+    # 比率型指标（增速）不该写「累计」；计数型才写。副指标恒为计数型。
+    meta.setdefault("kpi_prefix_1", "" if metric == "velocity" else "累计 ")
+    meta.setdefault("kpi_prefix_2", "累计 ")
+    return meta
 
 
 def fmt_stars(n):
@@ -151,6 +195,7 @@ def esc(s):
 
 # ---------------- 模板 A：暗色终端风 ----------------
 def template_a(items, meta, W, H, brand=""):
+    meta = ensure_meta(meta)
     maxs = meta["value_max"]
     rows = []
     for it in items:
@@ -159,7 +204,7 @@ def template_a(items, meta, W, H, brand=""):
 <div class="no">{it["rank"]:02d}</div>
 <div class="txt"><div class="nm">{esc(it["name"])}</div><div class="ds">{esc(it["desc"] or it["desc_en"])}</div></div>
 <div class="bar"><i style="width:{w:.1f}%"></i></div>
-<div class="st">{fmt_value(it["_v"], meta["value_compact"])}<small>{fmt_sub(it["_vsub"])} {esc(meta["value_sub_label"])}</small></div>
+<div class="st">{fmt_value(it["_v"], meta["value_compact"], meta.get("metric", "stars"))}<small>{fmt_sub(it["_vsub"])} {esc(meta["value_sub_label"])}</small></div>
 </div>''')
     return f'''<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><style>
 *{{margin:0;padding:0;box-sizing:border-box}}html,body{{width:{W}px;height:{H}px}}
@@ -209,6 +254,7 @@ h1 span{{display:block;word-break:keep-all;overflow-wrap:normal}}
 
 # ---------------- 模板 B：纸面编辑部风 ----------------
 def template_b(items, meta, W, H, brand=""):
+    meta = ensure_meta(meta)
     rows = []
     for it in items:
         rows.append(f'''<div class="item">
@@ -216,7 +262,7 @@ def template_b(items, meta, W, H, brand=""):
 <div class="body"><div class="nm">{esc(it["name"])}<span class="owner">{esc(it["owner"])}</span></div>
 <div class="ds">{esc(it["desc"] or it["desc_en"])}</div>
 <div class="meta"><span class="cat">{esc(it.get("tag",""))}</span><span>{fmt_sub(it["_vsub"])} {esc(meta["value_sub_label"])}</span></div></div>
-<div class="st"><b>{fmt_value(it["_v"], meta["value_compact"])}</b><span>{esc(meta["value_label"])}</span></div>
+<div class="st"><b>{fmt_value(it["_v"], meta["value_compact"], meta.get("metric", "stars"))}</b><span>{esc(meta["value_label"])}</span></div>
 </div>''')
     return f'''<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><style>
 *{{margin:0;padding:0;box-sizing:border-box}}html,body{{width:{W}px;height:{H}px}}
@@ -297,6 +343,7 @@ CAT_COLORS = {
 
 
 def template_c(items, meta, W, H, brand=""):
+    meta = ensure_meta(meta)
     cats = {}
     for it in items:
         cats.setdefault(it.get("tag") or "其他", []).append(it)
@@ -319,7 +366,7 @@ def template_c(items, meta, W, H, brand=""):
         rows.append(f'''<div class="card" style="--col:{col}">
 <div class="ring"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="21" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="5"/><circle cx="26" cy="26" r="21" fill="none" stroke="{col}" stroke-width="5" stroke-linecap="round" stroke-dasharray="{dash:.1f} {circ:.1f}" transform="rotate(-90 26 26)"/></svg><div class="no">{it["rank"]:02d}</div></div>
 <div class="txt"><div class="nm">{esc(it["name"])}<span class="chip" style="color:{col};background:{col}1f;border-color:{col}44">{esc(it.get("tag") or "其他")}</span></div><div class="ds">{esc(it["desc"] or it["desc_en"])}</div></div>
-<div class="val"><div class="st">{fmt_value(it["_v"], meta["value_compact"])}</div><div class="pk">{fmt_sub(it["_vsub"])} {esc(meta["value_sub_label"].lower())}</div></div>
+<div class="val"><div class="st">{fmt_value(it["_v"], meta["value_compact"], meta.get("metric", "stars"))}</div><div class="pk">{fmt_sub(it["_vsub"])} {esc(meta["value_sub_label"].lower())}</div></div>
 </div>''')
     ts = sum(i["_v"] for i in items)
     tf = sum(i["_vsub"] or 0 for i in items if isinstance(i["_vsub"], (int, float)))
@@ -374,8 +421,8 @@ h1 .grad{{background:linear-gradient(96deg,#a5b4fc 0%,#67e8f9 48%,#c4b5fd 100%);
 <h1><span>{esc(meta["title1"])}</span><span class="grad">{esc(meta["title2"])}</span></h1>
 <div class="sub">{esc(meta["subtitle"])}</div>
 <div class="kpis"><div class="kpi"><div class="k">入选项目</div><div class="v">{len(items)}<small>个</small></div></div>
-<div class="kpi"><div class="k">累计 {esc(meta["value_label"])}</div><div class="v">{fmt_big(ts)}</div></div>
-<div class="kpi"><div class="k">累计 {esc(meta["value_sub_label"])}</div><div class="v">{fmt_big(tf)}</div></div></div>
+<div class="kpi"><div class="k">{esc(meta["kpi_prefix_1"])}{esc(meta["value_label"])}</div><div class="v">{fmt_big(ts)}</div></div>
+<div class="kpi"><div class="k">{esc(meta["kpi_prefix_2"])}{esc(meta["value_sub_label"])}</div><div class="v">{fmt_big(tf)}</div></div></div>
 <div class="dist"><div class="dist-h"><div class="a">领域分布</div><div class="b">按入选数量</div></div>
 <div class="segbar">{segs}</div><div class="lgs">{legend}</div></div>
 <div class="list">
@@ -526,6 +573,11 @@ def main():
         "snapshot_at": snapshot,
         "source": args.source,
         "value_max": vmax,
+        "metric": args.metric,
+        # 比率型指标（增速）不该写「累计」；计数型才写。
+        # 第二个卡恒为计数型（副指标），保持「累计」。
+        "kpi_prefix_1": "" if args.metric == "velocity" else "累计 ",
+        "kpi_prefix_2": "累计 ",
         "value_label": args.value_label,
         "value_sub_label": args.value_sub_label,
         "value_compact": not args.value_full,

@@ -98,6 +98,18 @@ AGENT_CORE_PAT = [
     "autonomous", "multi-agent", "tool use", "tool-use", "assistant",
     "chatgpt", "deepseek", "langchain", "crewai", "autogen",
 ]
+# Agent 归属的「名称+描述」判据（比 topics 判据严格）
+# 只看名称与描述，不看 topics —— 否则靠打标签蹭进来的无关项目会混进来。
+# 实测 cleanyourtv（Android TV 去广告工具）只因打了 claude-code topic
+# 就被判成 Agent 工具，还冲到了增速榜第 9。
+AGENT_NAME_DESC_PAT = [
+    "agent", "agentic", "mcp", "model context protocol",
+    "claude", "codex", "copilot", "cursor", "opencode",
+    "llm", "gpt", "anthropic", "openai", "gemini",
+    "harness", "autonomous", "multi-agent", "ai-",
+    "artificial intelligence", "deepseek", "qwen", "skill",
+]
+
 # 非 Agent 信号（命中则说明主体不是 Agent 工具）
 AGENT_NEGATIVE_PAT = [
     "database client", "sql client", "gui client", "database gui",
@@ -333,7 +345,12 @@ def filter_candidates(repos, since):
         # 非 Agent 主体判定：描述里出现明显的非 Agent 领域信号
         if any(p in desc for p in AGENT_NEGATIVE_PAT):
             continue
-        # 正向判定：确实是 Agent 生态项目（名称 / 描述 / topics 任一命中）
+        # 正向判定：确实是 Agent 生态项目
+        # 先看名称+描述（必须命中，否则多半是只打了 topic 蹭标签）
+        # 再看 topics（补充信号）
+        name_desc = " ".join([name, desc])
+        if not any(p in name_desc for p in AGENT_NAME_DESC_PAT):
+            continue
         blob = " ".join([name, desc, " ".join(topics)])
         if not any(p in blob for p in AGENT_CORE_PAT):
             continue

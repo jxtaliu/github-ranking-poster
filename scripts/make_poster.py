@@ -165,6 +165,10 @@ def main():
     ap.add_argument("--no-brand", action="store_true", help="不显示品牌标识")
     ap.add_argument("--activity", action="store_true",
                     help="活跃度模式：按本月社区贡献排序（而非按 Star）")
+    ap.add_argument("--hot", action="store_true",
+                    help="热度榜模式：按 Star 增速排序（stars ÷ 项目年龄）")
+    ap.add_argument("--max-age-days", type=int, default=0,
+                    help="热度榜只保留创建于 N 天内的项目（0 = 不限）")
     ap.add_argument("--metric", default="contributors",
                     choices=["contributors", "commits", "merged_prs"],
                     help="活跃度模式的主指标，默认 contributors")
@@ -263,7 +267,15 @@ def main():
                               else "实时抓取 GitHub 仓库并按 Star 排序")))
     subtitle_text = f"{limit} 个项目 · 按 Star 实时降序"
     metric_name = "stars"
-    if args.activity:
+    if args.hot:
+        metric_name = "velocity"
+        win_start = args.since or datetime.date.today().replace(day=1).isoformat()
+        scope_text = (f"Star 增速（累计 Star ÷ 项目年龄），"
+                      f"副指标为 {win_start} 至今的合并 PR 与提交数")
+        subtitle_text = f"{limit} 个项目 · 按 Star 增速降序"
+        t1 = "本月最热的"
+        t2 = f"{limit} 个 AI Agent 工具"
+    elif args.activity:
         metric_name = args.metric
         win_start = args.since or datetime.date.today().replace(day=1).isoformat()
         scope_text = (f"{win_start} 至今的独立贡献者数量（已过滤 bot 与自动化提交）"
@@ -285,7 +297,19 @@ def main():
 
     # 2. 抓数据
     data_path = os.path.join(outdir, "_data.json")
-    if args.activity:
+    if args.hot:
+        cmd = [sys.executable, os.path.join(SCRIPT_DIR, "fetch_hot_data.py"),
+               "--limit", str(limit), "--out", data_path,
+               "--workers", str(args.workers)]
+        if args.since:
+            cmd += ["--since", args.since]
+        if args.topics:
+            cmd += ["--topics", args.topics]
+        if args.max_age_days:
+            cmd += ["--max-age-days", str(args.max_age_days)]
+        if args.desc_file:
+            cmd += ["--desc-file", args.desc_file]
+    elif args.activity:
         cmd = [sys.executable, os.path.join(SCRIPT_DIR, "fetch_activity_data.py"),
                "--limit", str(limit), "--out", data_path,
                "--metric", args.metric, "--workers", str(args.workers),
@@ -339,7 +363,9 @@ def main():
                             "--title1", t1, "--title2", t2,
                             "--subtitle", subtitle_text,
                             "--kicker", f"{theme_label or query} 精选",
-                            "--kicker-en", "MOST ACTIVE" if args.activity else "MOST POPULAR",
+                            "--kicker-en", ("MOST ACTIVE" if args.activity
+                                           else "MOST HOT" if args.hot
+                                           else "MOST POPULAR"),
                             "--scope", scope_text,
                             "--metric", metric_name,
                             "--slug", slug]
@@ -358,7 +384,9 @@ def main():
                                    "--title1", t1, "--title2", t2,
                                    "--subtitle", subtitle_text,
                                    "--kicker", f"{theme_label or query} 精选",
-                                   "--kicker-en", "MOST ACTIVE" if args.activity else "MOST POPULAR",
+                                   "--kicker-en", ("MOST ACTIVE" if args.activity
+                                           else "MOST HOT" if args.hot
+                                           else "MOST POPULAR"),
                                    "--scope", scope_text,
                                    "--metric", metric_name,
                                    "--slug", slug]
@@ -373,7 +401,36 @@ def main():
         json.dump(data, f, ensure_ascii=False, indent=2)
 
     md_path = os.path.join(outdir, f"{today}-{slug}-说明.md")
-    if args.activity:
+    if args.hot:
+        win = data.get("window_start", "")
+        lines = [
+            f"# {t1}{t2}",
+            "",
+            f"> 生成时间 {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')} · 数据快照 {data['snapshot_at']}",
+            "",
+            "| # | 项目 | Star增速 | 累计 Star | 项目年龄 | 本月合并PR | 本月提交 | 领域 |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+        for it in data["items"]:
+            lines.append(
+                f"| {it['rank']:02d} | `{it['repo']}` | {it.get('velocity',0):,.1f}/天 "
+                f"| {it['stars']:,} | {it.get('age_days',0):,} 天 "
+                f"| {it.get('merged_prs',0):,} | {it.get('commits_dec',0):,} "
+                f"| {it.get('tag','')} |")
+        lines += [
+            "",
+            "**数据来源**：GitHub GraphQL + Search API，实时抓取。",
+            f"**统计窗口**：{win} 至今（当月）。",
+            "**主指标**：Star 增速 = 累计 Star ÷ 项目年龄（天）。",
+            "",
+            "> 说明：GitHub 不提供 Star 增长历史，增速用「累计 Star ÷ 存续天数」近似。",
+            "> 该算法对老项目系统性有利，因此副指标同时给出本月合并 PR 与提交数，",
+            "> 用于区分「老牌高星」与「本月新爆」两类项目的真实参与度。",
+            "",
+            "## 模板",
+            "",
+        ]
+    elif args.activity:
         win = data.get("window_start", "")
         lines = [
             f"# {t1}{t2}",

@@ -32,7 +32,32 @@
 - **`tests/test_activity.py`**：39 项离线测试，覆盖指标预设、bot 过滤、
   模板结构完整性、环形进度缩放、Grid 溢出防护与向后兼容。
 
+### 新增
+- **热度榜**：「本月最热的 N 个 AI Agent 工具」这类需求，按 **Star 增速**
+  （累计 Star ÷ 项目年龄）排序，与「热门榜」（累计 Star）和「活跃度榜」
+  （本月独立贡献者数）构成三个语义互补的榜单。
+  - 新增 `scripts/fetch_hot_data.py`：19 个 Agent 生态主题、1130 个候选，
+    主指标 Star 增速，副指标为本月合并 PR 与本月提交数。
+  - 新增 `make_poster.py --hot` 与 `--metric velocity`。
+  - 副指标为何是 PR + 提交两个：deepseek-harness 本月合并 PR = 0，
+    但提交 2279 次（直接 push 主分支），只看 PR 会误判它不活跃。
+- **`tests/test_hot.py`**：31 项离线测试，覆盖 velocity 预设、增速格式化、
+  KPI 标签、Agent 归属判定与向后兼容。
+
 ### 修复
+- **Agent 归属判定过宽**：原先「名称/描述/topics 任一命中」即可，
+  导致只靠 topic 蹭标签的无关项目混入。实测 cleanyourtv（Android TV
+  去广告工具）因打了 claude-code topic 被判成 Agent 工具，还冲到增速榜第 9。
+  现要求**名称 + 描述必须命中 Agent 核心词**（新增 `AGENT_NAME_DESC_PAT`），
+  只看 topics 不算数。
+- **增速数值格式割裂**：3980/天 显示成 `4.0k` 而 962/天 显示成 `962.2`。
+  新增 `fmt_velocity`，统一为「一位小数 + /天」。
+- **KPI 标签语义错误**：比率型指标（增速）不该写「累计」，
+  现按指标类型自适应。
+- **模板 meta 缺字段会崩**：模板函数被外部直接调用时若 meta 未带
+  `kpi_prefix_*` 会 KeyError。新增 `ensure_meta` 统一补全。
+
+
 - **CSS Grid 溢出**：三套模板的文本列用 `1fr` 会被长描述撑破最小宽度，
   把右侧数值挤出画布（模板 A 的贡献者数被裁切）。改为 `minmax(0,1fr)`，
   并把模板 A 数值列从 96px 加宽到 112px、辅助行加 `white-space:nowrap`。
