@@ -8,7 +8,34 @@
 
 ## [Unreleased]
 
+### 新增
+- **活跃度榜单**：「本月最活跃的 N 个 AI Agent 工具」这类需求不再按 Star 排序，
+  改按**本月社区贡献规模**排序。
+  - 新增 `scripts/fetch_activity_data.py`：按 14 个 Agent 生态主题抓候选池
+    （ai-agents / agentic-ai / agent-framework / multi-agent / agent-harness /
+    agent-orchestration / agentic-workflow / ai-agent / autonomous-agents /
+    llm-agent / agent-runtime / agent-platform / agent-memory / mcp），
+    过滤教程/清单/合集与非 Agent 通用软件，再统计本月活跃度。
+  - 主指标：**本月独立人类贡献者数**（按登录名过滤 bot 与自动化提交）。
+    提交数会被自动提交刷高（okou 本月 4042 次提交只有 8 位真人），
+    独立贡献者数才是社区真实规模。
+  - 辅助指标：本月提交总数、本月合并 PR 数。
+  - 新增 `make_poster.py --activity` 与 `--metric contributors|commits|merged_prs`。
+- **`--metric` 指标预设**：`render_poster.py` 在 `--value-*` 之上加了便捷预设，
+  一键切换主指标字段与标签（`--value-*` 仍可逐项覆盖预设）。
+- **`tests/test_activity.py`**：39 项离线测试，覆盖指标预设、bot 过滤、
+  模板结构完整性、环形进度缩放、Grid 溢出防护与向后兼容。
+
 ### 修复
+- **CSS Grid 溢出**：三套模板的文本列用 `1fr` 会被长描述撑破最小宽度，
+  把右侧数值挤出画布（模板 A 的贡献者数被裁切）。改为 `minmax(0,1fr)`，
+  并把模板 A 数值列从 96px 加宽到 112px、辅助行加 `white-space:nowrap`。
+- **Agent 分类标签优先级**：`deer-flow` 因 topics 带 `ai-gateway` 被标成
+  「模型网关/代理」，`adk-python` 被标成「聊天客户端」，
+  `claude-mem` 被标成「Agent 框架」。调整 `AGENT_TAG_RULES` 顺序：
+  「上下文/记忆」提前、强框架信号早于「模型网关」，并把泛用词 `harness`
+  降级到「多 Agent 协作」。
+- **数值小数尾巴**：主指标是整数时（如贡献者数 273）不应显示成 `273.0`。
 - **分类标签误判**：打标引擎从朴素子串匹配（`key in blob`）改为分词 + 词边界匹配。
   `cve`→archive、`doc`→docker、`ui`→build、`api`→rapid、`bot`→robot、
   `cli`→client、`book`→notebook 造成的误判全部消失。

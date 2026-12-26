@@ -105,6 +105,7 @@ def check_layout():
         "assets/logo.svg",
         "scripts/parse_intent.py",
         "scripts/fetch_github_data.py",
+        "scripts/fetch_activity_data.py",
         "scripts/render_poster.py",
         "scripts/make_poster.py",
     ]
@@ -113,6 +114,7 @@ def check_layout():
         "CHANGELOG.md",
         "LICENSE",
         "tests/test_e2e.py",
+        "tests/test_activity.py",
         ".github/workflows/ci.yml",
     ]
     for rel in runtime_required:

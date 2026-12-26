@@ -157,6 +157,19 @@ python render_poster.py --data <数据快照.json> --template c \
   `skills/` ≥ 4 个子项 => 合集（anthropics/skills=19、superpowers=15、ECC=329）；
   1~3 个 => 单一技能包（taste-skill=2、security-audit-skill=1）。
   仓库名带 `-skills` 是**辅助**信号，权重最低——`andrej-karpathy-skills` 名字带复数但实际是单一技能。
+- **两套配额要分清**（活跃度榜尤其重要）：
+  - GraphQL：5000 点/小时，**`history(first:100)` 一页只消耗 1 点**（实测 cost=1）。
+  - REST core：5000 次/小时，100 次请求 = 1 点。
+  - REST search：**每分钟仅 10 次**，单次最多 100 条。
+  活跃度脚本的分工：候选池用 REST search（配额独立）、
+  贡献者统计用 GraphQL `history` 翻页（1 点/页）。
+  实测：750 个候选用 GraphQL 路线 13 分钟完成零失败；
+  同批数据用 REST `/commits` 路线要 47 分钟还差点打爆配额。
+- **GraphQL 查询里不要带 `rateLimit` 字段**，它会重复计费。
+- **REST 的 `contributors?since=` 参数不可信**：GitHub 会忽略它，
+  autogen 本月 0 提交却返回 100 位"贡献者"。
+- **CSS Grid 溢出**：文本列写 `1fr` 会被长描述撑破最小宽度，把右侧数值挤出画布。
+  必须写 `minmax(0,1fr)`。这是模板 A 数值被裁切的根因。
 - **认证**：脚本依次尝试 `GITHUB_TOKEN` 环境变量 → `gh auth token` → 匿名 REST。
   没有 token 时**不再直接失败**，而是自动退回匿名 REST 搜索（search 10 次/分钟、
   core 60 次/小时，字段比 GraphQL 少）。登录后可用 `gh auth login` 拿到 5000 次/小时的额度。
@@ -252,21 +265,31 @@ GitHub 上没有有意义的官方仓库，搜出来的只会是第三方集成�
 
 榜单按什么排序，图上就该显示什么指标。默认主指标是 Star；
 做「本周 / 本月最活跃」这类榜单时，要把主指标换成活跃度数值，
-否则条形长度按 Star 画，看着就不像按活跃度排序的。
+否则条形长度按 Star 画，看着就不像按活跃度排序。
 
 `render_poster.py` 支持切换主指标：
 
 | 参数 | 说明 | 默认 |
 |---|---|---|
-| `--value-field` | 主指标字段（items 里的键） | `stars` |
-| `--value-label` | 主指标标签（表头、右侧数字下方） | `STAR` |
-| `--value-sub-field` | 次要指标字段 | `forks` |
-| `--value-sub-label` | 次要指标标签 | `FORKS` |
+| `--metric` | 指标预设，一键设定字段与标签 | `stars` |
+| `--value-field` | 主指标字段（items 里的键） | 见预设 |
+| `--value-label` | 主指标标签（表头、右侧数字下方） | 见预设 |
+| `--value-sub-field` | 次要指标字段 | 见预设 |
+| `--value-sub-label` | 次要指标标签 | 见预设 |
 | `--value-full` | 主指标用千分位精确显示（默认紧凑写法 12.3k） | 关 |
 
 切换后，**条形长度 / 右侧数字 / 表头标签 / KPI 汇总卡**全部跟着主指标走。
 
-例：做「本月提交数」活跃榜（数据里每项带 `month_commits` / `month_releases`）
+`--metric` 预设表（`--value-*` 可再逐项覆盖预设）：
+
+| `--metric` | 主字段 | 主标签 | 辅助字段 | 辅助标签 |
+|---|---|---|---|---|
+| `stars` | `stars` | STAR | `forks` | FORKS |
+| `contributors` | `contributors_dec` | CONTRIBUTORS | `commits_dec` | COMMITS |
+| `commits` | `commits_dec` | COMMITS | `contributors_dec` | CONTRIBUTORS |
+| `merged_prs` | `merged_prs` | MERGED PRs | `contributors_dec` | CONTRIBUTORS |
+
+例：自定义字段（数据里每项带 `month_commits` / `month_releases`）
 
 ```bash
 python render_poster.py --data data.json --template a --out out.png \
@@ -274,18 +297,88 @@ python render_poster.py --data data.json --template a --out out.png \
     --value-sub-field month_releases --value-sub-label "本月发版" --value-full
 ```
 
-配套取数（一次请求拿到区间内的**精确提交总数**，用 Link 头的 last 页码）：
+## 活跃度榜（按本月社区贡献排序）
 
-```python
-import re, urllib.request
-def commits_since(repo, since):
-    url = f"https://api.github.com/repos/{repo}/commits?since={since}&per_page=1"
-    req = urllib.request.Request(url, headers={"User-Agent": "x"})
-    with urllib.request.urlopen(req) as r:
-        link = r.headers.get("Link") or ""
-    m = re.search(r'page=(\d+)>; rel="last"', link)
-    return int(m.group(1)) if m else 0
+「最火」按 Star 排序；「最活跃」按**本月有多少真人开发者真正在参与贡献**排序。
+两者是不同的榜单，不可混用。
+
+```bash
+python make_poster.py "本月最活跃的10个 AI Agent工具" --activity --all-templates --svg
 ```
+
+**主指标**：本月独立人类贡献者数（`--metric contributors`，默认）。
+辅助指标：本月提交数（`commits`）、本月合并 PR 数（`merged_prs`）。
+
+### 为什么主指标是「独立贡献者数」
+
+实测对比（同一批仓库）：
+
+| 仓库 | 本月提交数 | 本月独立贡献者 | 说明 |
+|---|---|---|---|
+| okou-ai/okou | 4042 | 8 | 单人 + 自动化刷量 |
+| loopx-project/loopx | 7029 | 15 | 845 次是 bot 提交 |
+| crewAIInc/crewAI | 181 | 44 | 真实社区协作 |
+| microsoft/autogen | 0 | 0 | 本月完全停更（但 62k Star） |
+
+**提交数会被自动化提交刷高**，独立贡献者数才是社区真实规模。
+反例也要记住：autogen 有 62k Star 但本月 0 提交 —— 它不该出现在活跃榜。
+
+### 抓取实现（踩过的坑，改动前必读）
+
+1. **统计提交数必须用按时间过滤的接口**，
+   **不能用 `REST /contributors?since=`** ——
+   实测 GitHub 会忽略 `/contributors` 的 since 参数：
+   autogen 本月 0 提交，`/contributors` 却返回 100 位"贡献者"（全是历史数据）。
+   GraphQL `history(since:)` 与 REST `/commits?since=` 都准确
+   （已交叉验证：deer-flow 164 人、crewAI 44 人、autogen 0 人，两条链路吻合）。
+
+2. **贡献者统计优先用 GraphQL，不要用 REST `/commits`**。实测对比
+   （同一仓库、同一页）：
+
+   | 接口 | 单页耗时 | 单页响应 | 配额 |
+   |---|---|---|---|
+   | REST `/commits?per_page=100` | 11.15 s | 535.7 KB | 100 次请求 = 1 点 |
+   | GraphQL `history(first:100)` | 1.61 s | 4.4 KB | **1 页 = 1 点** |
+
+   GraphQL 快 7 倍、轻 120 倍，且大仓库不会 `IncompleteRead`。
+   REST 只保留为 GraphQL 配额耗尽时的降级路径。
+
+3. **GraphQL 查询里不要带 `rateLimit` 字段** —— 它会重复计费，
+   实测加上后 1400 个候选各翻 12 页瞬间打爆 5000 点配额。
+   要看配额就用独立的 `query { rateLimit { ... } }` 单独查。
+
+4. **候选池用 REST `/search/repositories`**（配额独立，每分钟 10 次），
+   不要用 GraphQL 大搜索。REST search 单次最多 100 条，主题多时需节流。
+
+5. **先用 `pushedAt` 零成本预筛**，滤掉「本月没推过」的仓库，再做重量级统计。
+
+6. **贡献者统计必须翻页**。只扫前 600 条会严重低估：
+   orca 本月 12446 提交，扫 600 得 98 人，扫 2500 得 187 人。
+   `--max-pages` 默认 25（2500 条）。
+
+7. **bot 要按登录名过滤**（`dependabot`、`github-actions`、`claude`、
+   `cursor`、`copilot` 等）。匿名提交（未绑定 GitHub 账号）单独计数。
+
+8. **REST 翻页大仓库会 `IncompleteRead`**，脚本已内置退避重试。
+
+### 候选过滤（避免 topic 泛化误收）
+
+Agent 类 topic 质量参差，混进不少非 Agent 项目。已实测排除：
+
+- **通用软件**：数据库客户端（t8y2/dbx）、通用工作流平台（n8n-io/n8n）——
+  它们只是打了 agent 类 topic，本职不是 Agent 工具
+- **教程/清单/合集**：awesome-*、*-tutorial、roadmap 等
+- **非 Agent 领域**：游戏、区块链、办公套件等
+
+`EXCLUDE_REPO_PAT` / `EXCLUDE_NAME_PAT` / `AGENT_NEGATIVE_PAT` 三张表 + 正向
+`AGENT_CORE_PAT` 判定（名称/描述/topics 任一命中才算 Agent 生态项目）。
+
+### 性能实测
+
+| 方案 | 750 候选耗时 | 结果 |
+|---|---|---|
+| REST `/commits` 路线 | 47 分钟 | 差点打爆配额 |
+| GraphQL `history` 路线 | 13 分钟 | 零失败 |
 
 ## 输出目录结构
 
@@ -318,9 +411,10 @@ foreignObject 支持有限——跨软件编辑请用 PNG；浏览器/Figma/现�
 | 脚本 | 作用 |
 |---|---|
 | `parse_intent.py` | 自然语言 → 结构化参数（query/limit/template/画幅） |
-| `fetch_github_data.py` | GraphQL 抓取 + 口径过滤 + 自动分类 |
-| `render_poster.py` | 数据 + 模板 → HTML → PNG/SVG（`--source` 控制页脚数据来源标注） |
-| `make_poster.py` | 一键串联全流程 + 生成说明文档 |
+| `fetch_github_data.py` | GraphQL 抓取 + 口径过滤 + 自动分类（按 Star 排序） |
+| `fetch_activity_data.py` | 活跃度抓取：按本月社区贡献排序（独立贡献者/提交/PR） |
+| `render_poster.py` | 数据 + 模板 → HTML → PNG/SVG（`--metric` 切换主指标） |
+| `make_poster.py` | 一键串联全流程 + 生成说明文档（`--activity` 走活跃度口径） |
 
 单独调用各阶段：
 
@@ -340,3 +434,5 @@ python render_poster.py --data data.json --template a --out out.svg
 | 图上显示英文描述 | 未提供中文说明 | 用 `--desc-file` 或回填 `desc` 字段后重渲染 |
 | 条目被裁切 | 条数过多或描述过长 | 减少 `--limit`，或缩短中文描述 |
 | 渲染器找不到 | 未装 Chrome/Edge | `npx playwright install chromium` |
+| `API rate limit already exceeded` | GraphQL 5000 点/小时被打爆 | 活跃度脚本已改用 GraphQL 轻量翻页路线；等配额重置或降低 `--workers` |
+| 贡献者数明显偏小 | `--max-pages` 太小，只扫了前 N 页提交 | 调大 `--max-pages`（默认 25，即 2500 条） |

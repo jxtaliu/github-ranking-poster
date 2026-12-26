@@ -163,6 +163,15 @@ def main():
     ap.add_argument("--must-mention", default="",
                     help="仓库名或描述必须包含的关键词（逗号分隔）")
     ap.add_argument("--no-brand", action="store_true", help="不显示品牌标识")
+    ap.add_argument("--activity", action="store_true",
+                    help="活跃度模式：按本月社区贡献排序（而非按 Star）")
+    ap.add_argument("--metric", default="contributors",
+                    choices=["contributors", "commits", "merged_prs"],
+                    help="活跃度模式的主指标，默认 contributors")
+    ap.add_argument("--since", default="", help="活跃度统计起始日期，默认当月 1 日")
+    ap.add_argument("--topics", default="", help="活跃度模式的主题列表（逗号分隔）")
+    ap.add_argument("--max-pages", type=int, default=25,
+                    help="活跃度模式每个仓库最多翻多少页提交（100 条/页）")
     args = ap.parse_args()
 
     # 1. 解析
@@ -252,6 +261,16 @@ def main():
                   else (f"既是 {domain_label} 领域又是 Skill 形态的仓库" if domain
                         else ("仓库名或描述直接提及 " + theme_label if theme_label
                               else "实时抓取 GitHub 仓库并按 Star 排序")))
+    subtitle_text = f"{limit} 个项目 · 按 Star 实时降序"
+    metric_name = "stars"
+    if args.activity:
+        metric_name = args.metric
+        win_start = args.since or datetime.date.today().replace(day=1).isoformat()
+        scope_text = (f"{win_start} 至今的独立贡献者数量（已过滤 bot 与自动化提交）"
+                      f"，取前 {limit}")
+        subtitle_text = f"{limit} 个项目 · 按本月活跃度降序"
+        t1 = "本月最活跃的"
+        t2 = f"{limit} 个 AI Agent 工具"
     # 目录名用「主题-数量」。优先取标题里的主题词（最贴近用户意图），
     # 其次用搜索词里的技术词。搜索词常含 GraphQL 语法，不能直接当目录名。
     topic_key = extract_topic_key(query, t1, t2)
@@ -266,26 +285,38 @@ def main():
 
     # 2. 抓数据
     data_path = os.path.join(outdir, "_data.json")
-    cmd = [sys.executable, os.path.join(SCRIPT_DIR, "fetch_github_data.py"),
-           "--query", query, "--limit", str(limit), "--out", data_path,
-           "--scope", scope]
-    if scope == "library":
-        cmd += ["--lang", args.lang]
-    cmd += ["--workers", str(args.workers)]
-    if must_mention:
-        cmd += ["--must-mention", must_mention]
-    if domain:
-        # skill_only=True 才要求 Skill 形态；否则只要是该项目领域即可
-        if domain_skill_only:
-            cmd += ["--domain-skill", domain]
-        else:
-            cmd += ["--domain-only", domain]
-    if args.extra_queries:
-        cmd += ["--extra-queries", args.extra_queries]
-    if args.desc_file:
-        cmd += ["--desc-file", args.desc_file]
-    if args.keep_bundles:
-        cmd += ["--keep-all"]
+    if args.activity:
+        cmd = [sys.executable, os.path.join(SCRIPT_DIR, "fetch_activity_data.py"),
+               "--limit", str(limit), "--out", data_path,
+               "--metric", args.metric, "--workers", str(args.workers),
+               "--max-pages", str(args.max_pages)]
+        if args.since:
+            cmd += ["--since", args.since]
+        if args.topics:
+            cmd += ["--topics", args.topics]
+        if args.desc_file:
+            cmd += ["--desc-file", args.desc_file]
+    else:
+        cmd = [sys.executable, os.path.join(SCRIPT_DIR, "fetch_github_data.py"),
+               "--query", query, "--limit", str(limit), "--out", data_path,
+               "--scope", scope]
+        if scope == "library":
+            cmd += ["--lang", args.lang]
+        cmd += ["--workers", str(args.workers)]
+        if must_mention:
+            cmd += ["--must-mention", must_mention]
+        if domain:
+            # skill_only=True 才要求 Skill 形态；否则只要是该项目领域即可
+            if domain_skill_only:
+                cmd += ["--domain-skill", domain]
+            else:
+                cmd += ["--domain-only", domain]
+        if args.extra_queries:
+            cmd += ["--extra-queries", args.extra_queries]
+        if args.desc_file:
+            cmd += ["--desc-file", args.desc_file]
+        if args.keep_bundles:
+            cmd += ["--keep-all"]
     code, so, se = run(cmd)
     if code != 0 or not os.path.exists(data_path):
         print("抓取失败:", se[-800:], file=sys.stderr)
@@ -306,10 +337,11 @@ def main():
                             "--data", data_path, "--template", t, "--out", out_png,
                             "--width", str(width), "--height", str(height),
                             "--title1", t1, "--title2", t2,
-                            "--subtitle", f"{limit} 个项目 · 按 Star 实时降序",
+                            "--subtitle", subtitle_text,
                             "--kicker", f"{theme_label or query} 精选",
-                            "--kicker-en", "MOST POPULAR",
+                            "--kicker-en", "MOST ACTIVE" if args.activity else "MOST POPULAR",
                             "--scope", scope_text,
+                            "--metric", metric_name,
                             "--slug", slug]
                            + ([] if args.no_brand else ["--brand", args.brand]))
         if code != 0:
@@ -324,10 +356,11 @@ def main():
                                    "--data", data_path, "--template", t, "--out", out_svg,
                                    "--width", str(width), "--height", str(height),
                                    "--title1", t1, "--title2", t2,
-                                   "--subtitle", f"{limit} 个项目 · 按 Star 实时降序",
+                                   "--subtitle", subtitle_text,
                                    "--kicker", f"{theme_label or query} 精选",
-                                   "--kicker-en", "MOST POPULAR",
+                                   "--kicker-en", "MOST ACTIVE" if args.activity else "MOST POPULAR",
                                    "--scope", scope_text,
+                                   "--metric", metric_name,
                                    "--slug", slug]
                                   + ([] if args.no_brand else ["--brand", args.brand]))
             if code2 == 0:
@@ -340,24 +373,53 @@ def main():
         json.dump(data, f, ensure_ascii=False, indent=2)
 
     md_path = os.path.join(outdir, f"{today}-{slug}-说明.md")
-    lines = [
-        f"# {t1}{t2}",
-        "",
-        f"> 生成时间 {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')} · 数据快照 {data['snapshot_at']}",
-        "",
-        "| # | 项目 | Star | Forks | 领域 |",
-        "|---|---|---|---|---|",
-    ]
-    for it in data["items"]:
-        lines.append(f"| {it['rank']:02d} | `{it['repo']}` | {it['stars']:,} | {it['forks']:,} | {it.get('tag','')} |")
-    lines += [
-        "",
-        "**数据来源**：GitHub GraphQL API，实时抓取。",
-        "**口径**：按仓库 Star 降序取前 N；默认排除技能合集 / 框架库与纯应用仓库。",
-        "",
-        "## 模板",
-        "",
-    ]
+    if args.activity:
+        win = data.get("window_start", "")
+        lines = [
+            f"# {t1}{t2}",
+            "",
+            f"> 生成时间 {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')} · 数据快照 {data['snapshot_at']}",
+            "",
+            "| # | 项目 | 本月贡献者 | 本月提交 | 本月合并PR | Star | Forks | 领域 |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+        for it in data["items"]:
+            lines.append(
+                f"| {it['rank']:02d} | `{it['repo']}` | {it.get('contributors_dec',0):,} | "
+                f"{it.get('commits_dec',0):,} | {it.get('merged_prs',0):,} | "
+                f"{it['stars']:,} | {it['forks']:,} | {it.get('tag','')} |")
+        lines += [
+            "",
+            "**数据来源**：GitHub GraphQL API，实时抓取。",
+            f"**统计窗口**：{win} 至今（当月）。",
+            "**主指标**：本月独立人类贡献者数 —— 已按登录名过滤 bot 与自动化提交，"
+            "并排除教程/清单/合集类仓库。",
+            "",
+            "> 说明：GitHub 不提供 Star 增长历史，因此「活跃」用社区贡献行为衡量，"
+            "而非热度增长。",
+            "",
+            "## 模板",
+            "",
+        ]
+    else:
+        lines = [
+            f"# {t1}{t2}",
+            "",
+            f"> 生成时间 {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')} · 数据快照 {data['snapshot_at']}",
+            "",
+            "| # | 项目 | Star | Forks | 领域 |",
+            "|---|---|---|---|---|",
+        ]
+        for it in data["items"]:
+            lines.append(f"| {it['rank']:02d} | `{it['repo']}` | {it['stars']:,} | {it['forks']:,} | {it.get('tag','')} |")
+        lines += [
+            "",
+            "**数据来源**：GitHub GraphQL API，实时抓取。",
+            "**口径**：按仓库 Star 降序取前 N；默认排除技能合集 / 框架库与纯应用仓库。",
+            "",
+            "## 模板",
+            "",
+        ]
     for t in templates:
         lines.append(f"- 模板 {t.upper()}（{TPL_NAMES[t]}）")
     with open(md_path, "w", encoding="utf-8") as f:

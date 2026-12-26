@@ -92,6 +92,9 @@ def fmt_value(n, compact=True):
         return "-"
     if not compact:
         return f"{int(n):,}"
+    # 整数值不要小数尾巴：贡献者数 273 不该显示成 273.0
+    if n.is_integer():
+        return fmt_stars(int(n))
     return fmt_stars(n)
 
 
@@ -102,6 +105,30 @@ def fmt_sub(v):
     if isinstance(v, (int, float)):
         return f"{int(v):,}"
     return str(v)
+
+
+# ---------------- 主指标预设 ----------------
+# --metric 是 --value-* 的便捷预设：
+# 指定 --metric contributors 即自动设定「字段 + 主标签 + 辅助字段 + 辅助标签」，
+# 之后仍可用 --value-field / --value-label 等逐项覆盖。
+METRIC_PRESETS = {
+    "stars": {
+        "field": "stars", "label": "STAR",
+        "sub_field": "forks", "sub_label": "FORKS",
+    },
+    "contributors": {
+        "field": "contributors_dec", "label": "CONTRIBUTORS",
+        "sub_field": "commits_dec", "sub_label": "COMMITS",
+    },
+    "commits": {
+        "field": "commits_dec", "label": "COMMITS",
+        "sub_field": "contributors_dec", "sub_label": "CONTRIBUTORS",
+    },
+    "merged_prs": {
+        "field": "merged_prs", "label": "MERGED PRs",
+        "sub_field": "contributors_dec", "sub_label": "CONTRIBUTORS",
+    },
+}
 
 
 def fmt_stars(n):
@@ -155,7 +182,7 @@ h1 span{{display:block;word-break:keep-all;overflow-wrap:normal}}
 .meta{{display:flex;justify-content:space-between;align-items:baseline;margin-top:22px;padding-bottom:16px;border-bottom:1px solid rgba(232,240,234,.13);font-size:16px;color:rgba(232,240,234,.55)}}
 .meta .r{{font-family:Consolas,monospace;font-size:14px;letter-spacing:1.6px}}
 .list{{margin-top:6px;flex:1;display:flex;flex-direction:column;justify-content:space-between}}
-.row{{display:grid;grid-template-columns:52px 1fr 250px 96px;align-items:center;gap:18px;padding:15px 0;border-bottom:1px solid rgba(232,240,234,.075)}}
+.row{{display:grid;grid-template-columns:52px minmax(0,1fr) 230px 112px;align-items:center;gap:18px;padding:15px 0;border-bottom:1px solid rgba(232,240,234,.075)}}
 .row:last-child{{border-bottom:none}}
 .no{{font-family:Consolas,monospace;font-size:30px;font-weight:700;color:rgba(232,240,234,.26);text-align:right;letter-spacing:-1px}}
 .row:nth-child(1) .no,.row:nth-child(2) .no,.row:nth-child(3) .no{{color:#38bd94}}
@@ -165,7 +192,7 @@ h1 span{{display:block;word-break:keep-all;overflow-wrap:normal}}
 .bar i{{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,#2f9e7c,#38bd94 70%,#5ad3a8)}}
 .row:nth-child(1) .bar i{{background:linear-gradient(90deg,#38bd94,#7ff0c4)}}
 .st{{font-family:Consolas,monospace;font-size:27px;font-weight:700;text-align:right;color:#f2f7f4;letter-spacing:-.5px}}
-.st small{{display:block;font-size:11px;font-weight:400;color:rgba(232,240,234,.3);letter-spacing:1px;margin-top:2px}}
+.st small{{display:block;font-size:11px;font-weight:400;color:rgba(232,240,234,.3);letter-spacing:1px;margin-top:2px;white-space:nowrap}}
 .foot{{margin-top:auto;padding-top:16px;border-top:1px solid rgba(232,240,234,.13);display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:rgba(232,240,234,.34);font-family:Consolas,monospace}}
 .side{{position:absolute;right:0;top:0;bottom:0;width:14px;background:linear-gradient(180deg,#38bd94,#1f6d56 55%,rgba(56,189,148,0));opacity:.55}}
 </style></head><body><div class="wrap"><div class="side"></div>
@@ -214,7 +241,7 @@ h1 .l2{{display:block;color:#b0342a}}
 .sub{{margin-top:14px;display:flex;justify-content:space-between;align-items:baseline;font-size:16px;color:#6b5f4e}}
 .sub .r{{font-size:13px;letter-spacing:2.5px}}
 .list{{margin-top:12px;flex:1;display:flex;flex-direction:column;justify-content:space-between}}
-.item{{display:grid;grid-template-columns:44px 1fr 116px;align-items:baseline;column-gap:16px;padding:9px 0;border-bottom:1px solid rgba(36,31,25,.13)}}
+.item{{display:grid;grid-template-columns:44px minmax(0,1fr) 116px;align-items:baseline;column-gap:16px;padding:9px 0;border-bottom:1px solid rgba(36,31,25,.13)}}
 .item:last-child{{border-bottom:none}}
 .no{{font-family:Georgia,serif;font-size:26px;font-weight:700;color:#b0342a;text-align:right;line-height:1.2}}
 .nm{{font-family:Georgia,"Songti SC",serif;font-size:24px;font-weight:700;color:#1c1813;line-height:1.2;letter-spacing:.2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
@@ -328,7 +355,7 @@ h1 .grad{{background:linear-gradient(96deg,#a5b4fc 0%,#67e8f9 48%,#c4b5fd 100%);
 .lg i{{width:8px;height:8px;border-radius:3px}}
 .lg .c{{font-family:Consolas,monospace;color:rgba(238,242,255,.42)}}
 .list{{margin-top:14px;flex:1;display:flex;flex-direction:column;gap:9px}}
-.card{{position:relative;display:grid;grid-template-columns:54px 1fr 104px;align-items:center;column-gap:14px;padding:11px 15px;border-radius:13px;background:linear-gradient(150deg,rgba(255,255,255,.085),rgba(255,255,255,.032));border:1px solid rgba(255,255,255,.10)}}
+.card{{position:relative;display:grid;grid-template-columns:54px minmax(0,1fr) 104px;align-items:center;column-gap:14px;padding:11px 15px;border-radius:13px;background:linear-gradient(150deg,rgba(255,255,255,.085),rgba(255,255,255,.032));border:1px solid rgba(255,255,255,.10)}}
 .card::before{{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:0 3px 3px 0;background:var(--col);opacity:.9}}
 .ring{{position:relative;width:46px;height:46px}}
 .ring svg{{width:100%;height:100%}}
@@ -442,19 +469,35 @@ def main():
     ap.add_argument("--kicker-en", help="英文眉标")
     ap.add_argument("--scope", help="统计口径说明")
     ap.add_argument("--source", default="GitHub GraphQL API", help="数据来源标注")
-    ap.add_argument("--value-field", default="stars",
+    ap.add_argument("--value-field", default=None,
                     help="主指标字段（items 里的键，如 stars / month_commits）")
-    ap.add_argument("--value-label", default="STAR", help="主指标标签")
-    ap.add_argument("--value-sub-field", default="forks", help="次要指标字段")
-    ap.add_argument("--value-sub-label", default="FORKS", help="次要指标标签")
+    ap.add_argument("--value-label", default=None, help="主指标标签")
+    ap.add_argument("--value-sub-field", default=None, help="次要指标字段")
+    ap.add_argument("--value-sub-label", default=None, help="次要指标标签")
     ap.add_argument("--value-full", action="store_true",
                     help="主指标用千分位精确显示（默认紧凑写法 12.3k）")
+    ap.add_argument("--metric", choices=list(METRIC_PRESETS.keys()),
+                    default=None,
+                    help="主指标预设：stars=累计 Star（默认）/ contributors=本月独立贡献者 / "
+                         "commits=本月提交数 / merged_prs=本月合并 PR 数。"
+                         "自动设定字段与标签；--value-* 可再逐项覆盖")
     ap.add_argument("--footer-right", default="", help="页脚右侧")
     ap.add_argument("--slug", default="top-10", help="模板 A 路径显示")
     ap.add_argument("--brand", default="大象AI Lab", help="品牌名，留空则不显示")
     ap.add_argument("--no-brand", action="store_true", help="不显示品牌标识")
     ap.add_argument("--logo-size", type=int, default=30, help="Logo 图形标尺寸(px)")
     args = ap.parse_args()
+
+    # --metric 预设解析：显式传的 --value-* 优先（可逐项覆盖预设）
+    preset = METRIC_PRESETS.get(args.metric or "stars", METRIC_PRESETS["stars"])
+    if args.value_field is None:
+        args.value_field = preset["field"]
+    if args.value_label is None:
+        args.value_label = preset["label"]
+    if args.value_sub_field is None:
+        args.value_sub_field = preset["sub_field"]
+    if args.value_sub_label is None:
+        args.value_sub_label = preset["sub_label"]
 
     with open(args.data, encoding="utf-8") as f:
         data = json.load(f)

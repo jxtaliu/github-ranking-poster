@@ -554,24 +554,28 @@ TAG_RULES = [
 AGENT_TAG_RULES = [
     ("提示词 / 逆向", ["system prompt", "system_prompts", "prompt leak",
                         "reverse engineer", "jailbreak", "prompt injection"]),
-    ("模型网关 / 代理", ["gateway", "router", "proxy", "multi-provider",
-                         "llm router", "api proxy", "free tier", "free access",
-                         "providers", "omniroute", "omniroute"]),
+    # 「上下文 / 记忆」要早于「Agent 框架」：claude-mem 的 topics 带 multi-agent，
+    # 但它本体是记忆层。
     ("上下文 / 记忆", ["claude-mem", "persistent context", "cross-session",
                        "across sessions", "context memory", "memory layer",
                        "session memory", "context engineering", "knowledge graph",
                        "recall system"]),
+    # 强框架信号早于「模型网关」：deer-flow 的 topics 带 ai-gateway，
+    # 但它本体是 SuperAgent harness。
+    ("Agent 框架", ["agent harness", "agent framework", "superagent",
+                    "agent orchestration", "agent platform", "agent runtime",
+                    "agent swarm", "agent team"]),
     ("聊天客户端", ["chat assistant", "zero-config", "webui", "nextchat",
                     "chatbot", "chat ui"]),
     ("编码 Agent", ["claude code", "claude-code", "codex", "coding agent",
                     "vibe coding", "code agent", "tmux", "ide"]),
     ("技能包", ["agent skills", "marketingskills", "slash command", "skills",
                 "skill", "plugin"]),
-    ("Agent 框架", ["agent harness", "agent framework", "multi-agent", "multi agent",
-                    "agent memory", "agent orchestration",
-                    "agent orchestration", "autonomous agent", "agent team",
-                    "agent swarm", "agent platform", "agent runtime",
-                    "agent memory", "harness"]),
+    ("模型网关 / 代理", ["gateway", "router", "proxy", "multi-provider",
+                         "llm router", "api proxy", "free tier", "free access",
+                         "providers", "omniroute", "omniroute"]),
+    ("多 Agent 协作", ["multi-agent", "multi agent", "autonomous agent",
+                       "agent memory", "harness"]),
     ("开发实践", ["best practice", "best practices", "guide", "tutorial",
                   "learning", "learn", "from scratch", "playbook", "cheatsheet"]),
 ]
