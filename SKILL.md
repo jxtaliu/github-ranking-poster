@@ -323,6 +323,32 @@ python make_poster.py "本月最活跃的10个 AI Agent工具" --activity --all-
 **提交数会被自动化提交刷高**，独立贡献者数才是社区真实规模。
 反例也要记住：autogen 有 62k Star 但本月 0 提交 —— 它不该出现在活跃榜。
 
+### 开跑前先做基准（别跳过这 60 秒）
+
+**新增取数能力时，先跑 `scripts/bench_api.py` 选定接口，再开全量。**
+
+```bash
+python scripts/bench_api.py
+```
+
+它用 3 个代表性仓库（中速 / 超大 / 极活跃）实测各方案，
+输出耗时、响应体积、配额消耗，并**交叉验证两方案的作者数是否一致**。
+
+真实对比（2026-12-26 实测）：
+
+| 接口 | 3 仓库 2 页耗时 | 响应体积 | 配额 |
+|---|---|---|---|
+| REST `/commits?since=` | 53.4 s | 2319 KB | 100 次请求 = 1 点 |
+| GraphQL `history(first:100)` | 9.1 s | 26 KB | **1 页 = 1 点** |
+
+GraphQL 快 5.9 倍、轻 91 倍。而且交叉验证暴露了更严重的问题：
+**orca 的作者数 REST 算成 26、GraphQL 算成 35** —— REST 响应被截断
+（IncompleteRead），捞不全作者，统计结果本身就不可靠。
+
+> 实战教训：上一轮做活跃度榜时，没先测性能就直接开跑，
+> REST 路线跑了 47 分钟且差点打爆配额，换 GraphQL 后同样 750 个候选
+> 只需 13 分钟。**早测 5 分钟，省下 47 分钟。**
+
 ### 抓取实现（踩过的坑，改动前必读）
 
 1. **统计提交数必须用按时间过滤的接口**，
@@ -413,6 +439,7 @@ foreignObject 支持有限——跨软件编辑请用 PNG；浏览器/Figma/现�
 | `parse_intent.py` | 自然语言 → 结构化参数（query/limit/template/画幅） |
 | `fetch_github_data.py` | GraphQL 抓取 + 口径过滤 + 自动分类（按 Star 排序） |
 | `fetch_activity_data.py` | 活跃度抓取：按本月社区贡献排序（独立贡献者/提交/PR） |
+| `bench_api.py` | 方案选型基准：开跑前实测各接口的耗时/体积/配额并交叉验证 |
 | `render_poster.py` | 数据 + 模板 → HTML → PNG/SVG（`--metric` 切换主指标） |
 | `make_poster.py` | 一键串联全流程 + 生成说明文档（`--activity` 走活跃度口径） |
 

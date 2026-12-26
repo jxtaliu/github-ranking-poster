@@ -23,6 +23,12 @@
   - 新增 `make_poster.py --activity` 与 `--metric contributors|commits|merged_prs`。
 - **`--metric` 指标预设**：`render_poster.py` 在 `--value-*` 之上加了便捷预设，
   一键切换主指标字段与标签（`--value-*` 仍可逐项覆盖预设）。
+- **`bench_api.py` 方案选型基准**：新增取数能力时先跑它选定接口，
+  再开全量。实测各接口的耗时 / 响应体积 / 配额消耗，
+  并**交叉验证两方案的作者数是否一致**（REST 因 IncompleteRead 截断，
+  orca 作者数会少算 9 个 —— 统计结果本身不可靠）。
+  上一轮没先测就开跑，REST 路线耗时 47 分钟，换 GraphQL 后同批 750 候选
+  只需 13 分钟。
 - **`tests/test_activity.py`**：39 项离线测试，覆盖指标预设、bot 过滤、
   模板结构完整性、环形进度缩放、Grid 溢出防护与向后兼容。
 

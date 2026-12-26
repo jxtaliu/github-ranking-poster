@@ -106,6 +106,7 @@ def check_layout():
         "scripts/parse_intent.py",
         "scripts/fetch_github_data.py",
         "scripts/fetch_activity_data.py",
+        "scripts/bench_api.py",
         "scripts/render_poster.py",
         "scripts/make_poster.py",
     ]
