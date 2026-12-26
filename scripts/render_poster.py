@@ -156,7 +156,7 @@ h1 span{{display:block;word-break:keep-all;overflow-wrap:normal}}
 <div class="list">
 {"".join(rows)}
 </div>
-<div class="foot"><div class="l">数据来源 GitHub GraphQL API · 快照 {meta["snapshot_at"]}</div><div class="r">{esc(meta["footer_right"])}</div></div>
+<div class="foot"><div class="l">数据来源 {esc(meta["source"])} · 快照 {meta["snapshot_at"]}</div><div class="r">{esc(meta["footer_right"])}</div></div>
 </div></body></html>'''
 
 
@@ -218,7 +218,7 @@ h1 .l2{{display:block;color:#b0342a}}
 <div class="list">
 {"".join(rows)}
 </div>
-<div class="foot"><div class="l">数据来源 GitHub GraphQL API，实时抓取。<br>口径：<b>{esc(meta["scope"])}</b></div>
+<div class="foot"><div class="l">数据来源 {esc(meta["source"])}，实时抓取。<br>口径：<b>{esc(meta["scope"])}</b></div>
 <div class="r">快照时刻<br><b>{meta["snapshot_at"]}</b></div></div>
 </div></body></html>'''
 
@@ -330,7 +330,7 @@ h1 .grad{{background:linear-gradient(96deg,#a5b4fc 0%,#67e8f9 48%,#c4b5fd 100%);
 <div class="list">
 {"".join(rows)}
 </div>
-<div class="foot"><div class="l">数据来源 GitHub GraphQL API · {esc(meta["scope"])}</div><div class="r">{meta["snapshot_at"]}</div></div>
+<div class="foot"><div class="l">数据来源 {esc(meta["source"])} · {esc(meta["scope"])}</div><div class="r">{meta["snapshot_at"]}</div></div>
 </div></body></html>'''
 
 
@@ -417,6 +417,7 @@ def main():
     ap.add_argument("--kicker", help="眉标，如「独立 Skill 精选」")
     ap.add_argument("--kicker-en", help="英文眉标")
     ap.add_argument("--scope", help="统计口径说明")
+    ap.add_argument("--source", default="GitHub GraphQL API", help="数据来源标注")
     ap.add_argument("--footer-right", default="", help="页脚右侧")
     ap.add_argument("--slug", default="top-10", help="模板 A 路径显示")
     ap.add_argument("--brand", default="大象AI Lab", help="品牌名，留空则不显示")
@@ -441,6 +442,7 @@ def main():
         "scope": args.scope or "实时抓取",
         "footer_right": args.footer_right or "",
         "snapshot_at": snapshot,
+        "source": args.source,
         "slug": args.slug,
     }
 

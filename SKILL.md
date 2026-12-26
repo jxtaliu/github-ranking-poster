@@ -157,8 +157,9 @@ python render_poster.py --data <数据快照.json> --template c \
   `skills/` ≥ 4 个子项 => 合集（anthropics/skills=19、superpowers=15、ECC=329）；
   1~3 个 => 单一技能包（taste-skill=2、security-audit-skill=1）。
   仓库名带 `-skills` 是**辅助**信号，权重最低——`andrej-karpathy-skills` 名字带复数但实际是单一技能。
-- **认证**：脚本依次尝试 `GITHUB_TOKEN` 环境变量 → `gh auth token` → 匿名。
-  没登录会直接失败，此时提示用户执行 `gh auth login`。
+- **认证**：脚本依次尝试 `GITHUB_TOKEN` 环境变量 → `gh auth token` → 匿名 REST。
+  没有 token 时**不再直接失败**，而是自动退回匿名 REST 搜索（search 10 次/分钟、
+  core 60 次/小时，字段比 GraphQL 少）。登录后可用 `gh auth login` 拿到 5000 次/小时的额度。
 
 ## 主题榜自动识别
 
@@ -213,6 +214,40 @@ GitHub 上没有有意义的官方仓库，搜出来的只会是第三方集成�
    **不要看 topics** —— pytorch、fastapi 这类正经库的 topics 里也带 `tutorial`、`learning`，
    用 topics 判定会大量误伤（实测 fastapi 曾因此被排除）。
 
+## 分类标签引擎
+
+分类标签由 `fetch_github_data.py` 的 `guess_tag()` / `guess_lib_tag()` /
+`guess_agent_tag()` / `guess_tech_tag()` 给出，四套规则都走同一套匹配引擎。
+
+匹配引擎做的是**分词 + 词边界**，而不是朴素的 `key in blob` 子串匹配。
+早期用子串匹配时会大量误判：
+
+| 关键词 | 误伤 | 旧标签 | 现在 |
+|---|---|---|---|
+| `cve` | archive | 安全 | 不再命中 |
+| `doc` | docker | 写作 | 不再命中 |
+| `ui` | build / guide | 设计 | 不再命中 |
+| `api` | rapid | 工具 | 不再命中 |
+| `bot` | robot | 工具 | 不再命中 |
+| `cli` | client | 工具 | 不再命中 |
+| `book` | notebook | 写作 | 不再命中 |
+
+规则：
+
+1. 文本先切成单词（`[a-z0-9]+`），中文关键词走子串匹配。
+2. 短词走「整词匹配白名单」保护：`cve ui ux rag api doc book news bot cli`。
+3. 长词允许前缀 / 包含匹配（`writ`→writing、`vulnerab`→vulnerabilities）。
+4. 多词关键词（`web framework`、`design-doc`）要求各部分都命中。
+5. **顺序即优先级**：具体领域排在泛化词之前，规则表见 `TAG_RULES`。
+
+通用分类清单：安全 / 架构 / 聊天界面 / 推理部署 / 模型训练 / 深度学习 /
+爬虫 / 抓取 / 幻灯片 / 知识图谱 / 研究 / 写作 / 数据与文档 / 设计 / 工程规范 / 工具。
+
+> 自动标签只到「领域」粒度。要更细的分类（如「网页幻灯片」vs「模板库」vs「格式转换」），
+> 在数据快照里直接覆盖 `tag` 字段后重渲染即可。
+
+回归测试：`python tests/test_tagging.py`（29 项，纯标准库）；同一批用例也已并入 `tests/test_e2e.py` 的离线套件，CI 会一并执行。
+
 ## 输出目录结构
 
 ```
@@ -245,7 +280,7 @@ foreignObject 支持有限——跨软件编辑请用 PNG；浏览器/Figma/现�
 |---|---|
 | `parse_intent.py` | 自然语言 → 结构化参数（query/limit/template/画幅） |
 | `fetch_github_data.py` | GraphQL 抓取 + 口径过滤 + 自动分类 |
-| `render_poster.py` | 数据 + 模板 → HTML → PNG/SVG |
+| `render_poster.py` | 数据 + 模板 → HTML → PNG/SVG（`--source` 控制页脚数据来源标注） |
 | `make_poster.py` | 一键串联全流程 + 生成说明文档 |
 
 单独调用各阶段：
