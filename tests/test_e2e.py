@@ -141,7 +141,8 @@ def test_domain_skill():
         ("10个最火的PPT制作Skill", "ppt"),
         ("最好的海报 Skill", "poster"),
         ("最火的视频制作技能", "video"),
-        ("最火的网页制作 Skill", "website"),
+        ("最活的网页制作 Skill", "website"),
+        ("最火的10大制作音频项目", "audio"),
     ]
     for text, want in domain_cases:
         r = parse(text)
@@ -166,6 +167,20 @@ def test_domain_skill():
         repo(name="guizang-ppt-skill", description="AI-agent Skill for slides",
              _has_skill_md=True), "ppt")
     check("domain: 含 SKILL.md 的 ppt 仓库 => 保留", ok)
+
+    # domain-only 口径：只要沾领域，不要求 Skill 形态
+    from fetch_github_data import is_domain_only
+    ok, _ = is_domain_only(
+        repo(name="VoiceStudio", description="open-source local AI voice studio"), "audio")
+    check("domain-only: 音频工作室 => 保留", ok)
+    ok, why = is_domain_only(
+        repo(name="diffusers", description="diffusion models for image and audio",
+             topics=["image-generation", "text2image"]), "audio")
+    check("domain-only: 图像领域只是顺带提音频 => 排除", not ok, why)
+    ok, why = is_domain_only(
+        repo(name="video-shotcraft", description="AI video skill with sound design",
+             topics=["ai-video", "motion-design"]), "audio")
+    check("domain-only: 视频项目顺带提 sound => 排除", not ok, why)
     ok, why = is_domain_skill(
         repo(name="genoffice",
              description="AI Office suite: Docs, Sheets, Slides, PDF, Markdown editors",

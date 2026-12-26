@@ -647,6 +647,16 @@ DOMAIN_SKILL_MARKERS = {
         "strong": ("dataviz", "chart", "图表", "可视化"),
         "weak": ("graph", "plot"),
     },
+    "audio": {
+        # 音频制作：TTS / 语音克隆 / 声音设计 / 音乐生成 / 音频处理
+        "strong": ("tts", "text to speech", "text-to-speech", "speech synthesis",
+                   "voice cloning", "voice clone", "speech-to-text",
+                   "audio generation", "audiobook", "podcast", "sound effect",
+                   "speech to text", "语音合成", "音频", "声音", "配音",
+                   "语音克隆", "有声", "音频编辑", "音乐生成"),
+        "weak": ("audio", "voice", "speech", "music", "sound", "voiceover",
+                 "narration", "asr", "talking", "singing", "vocoder"),
+    },
 }
 
 # 描述里表示「从零生成/制作」的动词。
@@ -779,6 +789,50 @@ def is_domain_skill(repo, domain):
     return False, "非该领域的 Skill"
 
 
+def is_domain_only(repo, domain):
+    """判定「是否沾 <domain> 这个领域」（不要求 Skill 形态）。
+
+    用于「最火的音频制作项目」这类需求 —— 只要是这个领域的开源项目即可。
+
+    排除「顺带提到」的情况：diffusers 的描述里写了 audio generation，
+    但它的 topics 全是图像相关（image-generation / text2image），
+    它是通用扩散模型库而不是音频项目。
+    """
+    spec = DOMAIN_SKILL_MARKERS.get(domain)
+    if not spec:
+        return False, ""
+    nm = (repo.get("name") or "").lower()
+    topics = [t.lower() for t in (repo.get("topics") or [])]
+    strong, weak = _domain_hits(repo, domain)
+
+    # 名称不含领域词、且 topics 明确属于其它领域 => 只是顺带提到
+    name_has_domain = any(k in nm for k in spec["strong"]) or \
+                      any(k in nm for k in spec["weak"])
+    if not name_has_domain and topics:
+        other_domain_topics = {
+            "audio": {"image-generation", "text2image", "image2image",
+                      "stable-diffusion", "inpainting", "depth-estimation",
+                      "ai-video", "motion-design", "text2video"},
+            "image": {"text2speech", "tts", "voice-cloning"},
+            "video": {"text2speech", "tts"},
+        }.get(domain, set())
+        if other_domain_topics & set(topics):
+            return False, "topics 属于其它领域，只是顺带提到"
+
+    if strong:
+        return True, "强领域词命中"
+    # 仅 weak 命中时，要求名称或 topics 也带该领域信号 ——
+    # 否则描述里偶然出现 "sound"/"music" 就会误收
+    # （video-shotcraft 是 AI 视频 skill，描述里提了 "sound design"）
+    if weak:
+        topics_blob = " ".join(topics)
+        topic_hit = any(k in topics_blob for k in spec["strong"] + spec["weak"])
+        if name_has_domain or topic_hit:
+            return True, "弱领域词命中且名称/topics 同向"
+        return False, "仅描述顺带提到"
+    return False, "与该领域无关"
+
+
 def guess_domain_tag(repo):
     """制作类主题的分类。"""
     blob = " ".join([
@@ -786,6 +840,29 @@ def guess_domain_tag(repo):
         repo.get("description") or "",
         " ".join(repo.get("topics") or []),
     ]).lower()
+    if any(k in blob for k in ("voice clone", "voice cloning", "语音克隆",
+                               "speaker", "talking face", "lip sync")):
+        return "语音克隆"
+    if any(k in blob for k in ("tts", "text to speech", "text-to-speech",
+                               "speech synthesis", "语音合成", "配音")):
+        return "TTS 语音合成"
+    if any(k in blob for k in ("transcri", "speech to text", "asr", "whisper",
+                               "转录", "字幕")):
+        return "语音识别"
+    if any(k in blob for k in ("music generation", "musicgen", "ace-step",
+                               "音乐生成", "作曲")):
+        return "音乐生成"
+    if any(k in blob for k in ("audiobook", "有声书", "podcast", "播客")):
+        return "有声内容"
+    if any(k in blob for k in ("audio edit", "audio process", "lossless",
+                               "音频编辑", "音频处理", "ffmpeg")):
+        return "音频处理"
+    if any(k in blob for k in ("voice agent", "voice chat", "语音对话",
+                               "voice assistant", "voicebot")):
+        return "语音 Agent"
+    if any(k in blob for k in ("audio", "voice", "speech", "sound", "音乐",
+                               "音频", "语音")):
+        return "音频工具"
     if any(k in blob for k in ("pptx", "powerpoint", "ppt")):
         return "PPTX 生成"
     if any(k in blob for k in ("html slide", "web slide", "reveal", "slidev", "marp")):
@@ -876,8 +953,11 @@ def main():
                          "多个查询的结果会合并去重 —— 单条查询表达式常常带偏，"
                          "合并多个角度更准")
     ap.add_argument("--domain-skill", default="",
-                    help="制作类主题筛选，如 ppt/poster/video/image/website/document/chart。"
+                    help="制作类主题筛选，如 ppt/poster/video/image/website/document/chart."
                          "要求仓库既沾这个领域，又是 Skill 形态")
+    ap.add_argument("--domain-only", default="",
+                    help="只要求沾这个领域，不要求 Skill 形态。"
+                         "用于「最火的音频制作项目」这类需求")
     ap.add_argument("--theme-mode", choices=["tech", "agent"], default="tech",
                     help="主题榜的分类规则：tech=编程语言/生态类；agent=AI Agent 生态类")
     ap.add_argument("--must-mention", default="",
@@ -1001,7 +1081,7 @@ def main():
     else:
         # skill 口径需要目录信息（skills/ 计数判定合集）
         # library 口径需要打包文件信息（判定是否为可安装的库）
-        if args.scope in ("skill", "library") or args.domain_skill:
+        if args.scope in ("skill", "library") or args.domain_skill or args.domain_only:
             factor = 10 if args.domain_skill else 6
             if args.domain_skill:
                 # 两级过滤：先零成本预筛（名称+描述），再对候选查目录。
@@ -1013,6 +1093,9 @@ def main():
                 else:
                     enrich_dirs(pre, token, workers=args.workers)
                 uniq = pre
+            elif args.domain_only:
+                # domain-only 只按名称+描述判定，不需要目录信息
+                pass
             else:
                 need = uniq[: args.limit * factor]
                 print(f"· 补齐目录信息（{len(need)} 个仓库，分批查询）...")
@@ -1023,10 +1106,13 @@ def main():
                 uniq = need + uniq[args.limit * factor:]
         langs = {l.strip() for l in args.lang.split(",") if l.strip()}
         domain = args.domain_skill.strip().lower()
+        domain_only = args.domain_only.strip().lower()
         final = []
         for r in uniq:
             if domain:
                 ok, why = is_domain_skill(r, domain)
+            elif domain_only:
+                ok, why = is_domain_only(r, domain_only)
             else:
                 ok, why = classify(r, args.scope, langs, must)
             if ok:
@@ -1060,7 +1146,7 @@ def main():
             "lang": r["language"],
             "desc_en": r["description"],
             "desc": descs[i] if i < len(descs) else "",
-            "tag": (guess_domain_tag(r) if args.domain_skill
+            "tag": (guess_domain_tag(r) if (args.domain_skill or args.domain_only)
                     else (guess_lib_tag(r) if args.scope == "library"
                     else (guess_tech_tag(r) if theme_mode == "tech"
                           else (guess_agent_tag(r) if (must and theme_mode == "agent")

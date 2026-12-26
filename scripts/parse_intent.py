@@ -110,27 +110,37 @@ DOMAIN_THEMES = {
     "website": ("网页", "网站", "website", "webpage"),
     "document": ("文档", "document", "docx"),
     "chart": ("图表", "可视化", "chart", "dataviz"),
+    "audio": ("音频", "声音", "语音", "配音", "music", "podcast", "sound",
+              "tts", "audio", "voice", "speech"),
 }
 
 
 def detect_domain(text, query):
-    """识别「XX 制作类 Skill」需求。
+    """识别「XX 制作类」需求。
 
-    典型说法：「10 个最火的 PPT 制作 Skill」「最好的海报 Skill」。
-    识别到后应改用 --domain-skill 口径（既沾领域又是 Skill 形态）。
+    典型说法：
+      - 「10 个最火的 PPT 制作 Skill」—— 要 Skill 形态
+      - 「最火的10大制作音频项目」—— 只要是该项目领域的开源项目
+
+    识别到后：若话里提到 skill/技能，走 domain-skill 口径（还要 Skill 形态）；
+    只说「项目/工具/库」，则走通用 repo 口径（不要求 Skill 形态）。
     """
     blob = (text + " " + (query or "")).lower()
-    # 必须同时出现「领域词」与「Skill 语义」
     skill_word = any(k in blob for k in ("skill", "skills", "技能"))
-    if not skill_word:
+    # 「项目/工具/库/应用」表示不限定 Skill 形态
+    loose = any(k in blob for k in ("项目", "工具", "库", "应用", "仓库",
+                                    "project", "tool", "library", "app"))
+    if not (skill_word or loose):
         return None
     for dom, keys in DOMAIN_THEMES.items():
         for k in keys:
             if k in blob:
-                return {"domain": dom, "label": {
-                    "ppt": "PPT 制作", "poster": "海报制作", "video": "视频制作",
-                    "image": "图片制作", "website": "网页制作",
-                    "document": "文档制作", "chart": "图表制作"}[dom]}
+                return {"domain": dom, "skill_only": skill_word and not loose,
+                        "label": {
+                            "ppt": "PPT 制作", "poster": "海报制作",
+                            "video": "视频制作", "image": "图片制作",
+                            "website": "网页制作", "document": "文档制作",
+                            "chart": "图表制作", "audio": "音频制作"}[dom]}
     return None
 
 
@@ -373,6 +383,7 @@ def parse(text):
         # 制作类主题（PPT/海报/视频…）
         "domain": domain_theme["domain"] if domain_theme else "",
         "domain_label": domain_theme["label"] if domain_theme else "",
+        "domain_skill_only": domain_theme.get("skill_only", True) if domain_theme else False,
     }
     return result
 

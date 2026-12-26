@@ -191,6 +191,7 @@ def main():
     else:
         theme_label = ""
 
+    domain_skill_only = intent.get("domain_skill_only", True)
     if domain and not args.query:
         # 制作类主题的默认检索角度（用 | 分隔，不能用逗号：
         # GitHub 搜索语法里 in:name,description 本身含逗号）
@@ -218,6 +219,15 @@ def main():
                             "|docx skill in:name,description",
                 "chart": "chart skill in:name,description"
                          "|dataviz skill in:name,description",
+                "audio": "audio generation in:name,description"
+                         "|text to speech in:name,description"
+                         "|voice cloning in:name,description"
+                         "|speech synthesis in:name,description"
+                         "|audio editing in:name,description"
+                         "|podcast production in:name,description"
+                         "|music generation in:name,description"
+                         "|sound design in:name,description"
+                         "|audio transcription in:name,description",
             }
             args.extra_queries = DOMAIN_QUERIES.get(
                 domain, f"{domain} skill in:name,description")
@@ -230,7 +240,10 @@ def main():
     t1, t2 = build_titles(intent, limit)
     if domain_label:
         t1 = "GitHub 上全球"
-        t2 = f"最火的 {limit} 个 {domain_label} Skill"
+        # 只是「该领域的开源项目」时不加 Skill 字样
+        # （否则标题与目录名都会带上它，且会干扰主题词提取）
+        tail = " Skill" if domain_skill_only else " 项目"
+        t2 = f"最火的 {limit} 个 {domain_label}{tail}"
     if theme_label:
         # 主题榜用主题名做标题更贴合
         t1 = "GitHub 上全球"
@@ -262,7 +275,11 @@ def main():
     if must_mention:
         cmd += ["--must-mention", must_mention]
     if domain:
-        cmd += ["--domain-skill", domain]
+        # skill_only=True 才要求 Skill 形态；否则只要是该项目领域即可
+        if domain_skill_only:
+            cmd += ["--domain-skill", domain]
+        else:
+            cmd += ["--domain-only", domain]
     if args.extra_queries:
         cmd += ["--extra-queries", args.extra_queries]
     if args.desc_file:

@@ -35,6 +35,12 @@
 ## [0.2.0] — 2026-12-25
 
 ### 新增
+- **`--domain-only` 口径**：只要求沾该领域，不要求 Skill 形态。
+  用于「最火的10大制作音频项目」这类需求 —— 音频项目形态差异很大
+  （有的是 Skill，有的是完整应用），不能一律按 Skill 口径筛。
+- **audio 领域**：新增到制作类领域表（现共 8 个领域），
+  并配了 8 类音频专用分类（语音克隆 / TTS 语音合成 / 语音识别 /
+  音乐生成 / 有声内容 / 音频处理 / 语音 Agent / 音频工具）。
 - **制作类主题识别与筛选**（domain-skill 口径）：「10 个最火的 PPT 制作 Skill」
   「最好的海报 Skill」这类需求自动识别，支持 7 个领域
   （ppt / poster / video / image / website / document / chart）。
@@ -56,7 +62,7 @@
   模型网关代理 / 提示词逆向 / 技能包 / 聊天客户端 / 开发实践，
   含对应配色。规则按「越具体越靠前」排序，避免被泛化关键词抢走。
 - **`--workers` 并发参数**：目录信息补齐改为并发查询，默认 8、上限 16。
-- **端到端测试** `tests/test_e2e.py`：82 项断言，覆盖解析、口径判定、分类、
+- **端到端测试** `tests/test_e2e.py`：97 项断言，覆盖解析、口径判定、分类、
   主题识别、品牌标识素材、三套模板渲染、SVG 内容完整性、实时抓取正确性。
   品牌标识素材、三套模板渲染、SVG 内容完整性、实时抓取正确性。
   不依赖 pytest，纯标准库，`--offline` 可跳过联网部分。
@@ -84,6 +90,14 @@
   因此并发不会加剧 502；仍限制并发上限 16 以避免 secondary rate limit。
 
 ### 修复
+- **「项目」类需求被误判为 Skill 需求**：「最火的10大制作音频项目」说的是
+  开源项目而非 Skill。现按话里的语义分流：提到 skill/技能 => 要求 Skill 形态；
+  提到 项目/工具/库/应用 => 只要求领域。
+- **跨领域描述误命中**：
+  - diffusers 描述里写了 "audio generation"，但 topics 全是图像相关
+    （image-generation / text2image），它是通用扩散模型库
+  - video-shotcraft 描述里提了 "sound design"，但它是 AI 视频 skill
+  → 加规则：topics 属于其它领域则排除；仅 weak 词命中时要求名称/topics 同向。
 - **`--extra-queries` 用逗号分隔导致查询被切碎**：这是本次最隐蔽的 bug ——
   `slides skill in:name,description` 被切成 `slides skill in:name` + `description`，
   导致高星项目（frontend-slides 35k）根本搜不到。已改用 `|` 分隔。

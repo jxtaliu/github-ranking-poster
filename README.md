@@ -156,6 +156,17 @@ GitHub 上「最火」有两类仓库，量级差 3 倍以上，必须区分：
   用于「最火的 Python 库」「最火的 Go 库」。
 - `--scope auto`（默认）：按搜索词自动判断（库/框架类 → library，skill 类 → skill）。
 
+**制作类主题（两种口径）**
+
+| 口径 | 何时用 | 要求 |
+|---|---|---|
+| `--domain-skill` | 话里提到「Skill / 技能」 | 既是该领域，又是 Skill 形态 |
+| `--domain-only` | 话里说「项目 / 工具 / 库 / 应用」 | 只要求沾该领域 |
+
+支持 8 个领域：ppt / poster / video / image / website / document / chart / audio。
+自动分流，说「最火的10大制作音频项目」会走 domain-only，
+说「10 个最火的 PPT 制作 Skill」会走 domain-skill。
+
 **制作类主题（domain-skill 口径）**
 
 「10 个最火的 PPT 制作 Skill」这类需求自动识别，支持 7 个领域：
