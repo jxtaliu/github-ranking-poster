@@ -168,6 +168,20 @@ def test_domain_skill():
              _has_skill_md=True), "ppt")
     check("domain: 含 SKILL.md 的 ppt 仓库 => 保留", ok)
 
+    # 大模型工具严格口径
+    from fetch_github_data import is_llm_tool
+    ok, _ = is_llm_tool(repo(name="ollama", description="run Llama locally"))
+    check("llm-tools: ollama => 保留", ok)
+    ok, why = is_llm_tool(repo(name="ComfyUI", description="diffusion model GUI"))
+    check("llm-tools: ComfyUI(图像) => 排除", not ok, why)
+    ok, why = is_llm_tool(repo(name="JavaGuide", description="Java 面试题"))
+    check("llm-tools: Java 教程 => 排除", not ok, why)
+    ok, why = is_llm_tool(repo(name="MRNote", description="Notion alternative",
+                               topics=["mcp", "office-suite", "app"]))
+    check("llm-tools: 仅 mcp 协议的办公套件 => 排除", not ok, why)
+    ok, _ = is_llm_tool(repo(name="opencode", description="The open source coding agent"))
+    check("llm-tools: opencode => 保留", ok)
+
     # domain-only 口径：只要沾领域，不要求 Skill 形态
     from fetch_github_data import is_domain_only
     ok, _ = is_domain_only(

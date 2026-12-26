@@ -789,6 +789,83 @@ def is_domain_skill(repo, domain):
     return False, "非该领域的 Skill"
 
 
+# 「大模型工具」严格判定：既要沾大模型，又不能是邻域项目
+# 邻域排除（图像/视频/音频/3D/游戏/笔记/工作流自动化…）是重点 ——
+# ComfyUI、MoneyPrinterTurbo、JavaGuide 都会命中「ai」但不是大模型工具。
+LLM_CORE_MARKERS = (
+    "llm", "large language model", "agent", "agentic", "mcp", "model context protocol",
+    "inference", "openai", "anthropic", "claude", "gpt", "llama", "qwen", "deepseek",
+    "transformers", "vllm", "ollama", "rag", "prompt", "token", "embedding",
+    "copilot", "chatbot", "function calling", "tool use", "context window",
+    "reasoning model", "fine-tun", "distill", "quantiz", "langchain", "llamaindex",
+    "大模型", "智能体", "推理", "微调", "提示词", "模型服务", "工具调用",
+    "agent skills", "agent-skills", "skills for real engineers", "claude code", "skills for",
+    "codex", "copilot", "computer use", "computer-use", "vibe coding",
+)
+# 明确的邻域：这些即使含 ai/agent 也不算「大模型工具」
+LLM_ADJACENT_MARKERS = (
+    "image generation", "diffusion model", "comfyui", "stable diffusion", "midjourney",
+    "video generation", "text-to-video", "image-to-video", "sora", "runway",
+    "video editing", "short video", "短视频", "tiktok video", "auto video",
+    "audio generation", "text-to-speech", "voice clon", "music generation",
+    "image editing", "photo", "anime", "manga", "comic",
+    "text to whole songs", "whole songs", "viral youtube", "youtube video",
+    "notion alternative", "miro alternative", "knowledge base tool",
+    "eleven labs alternative", "excel formula", "spreadsheet",
+    "3d model", "3d engine", "blender", "modeling engine", "rendering engine",
+    "game", "gaming", "minecraft", "unreal", "unity",
+    "notion alternative", "miro alternative", "note-taking", "wiki",
+    "workflow automation", "zapier alternative", "spreadsheet",
+    "java interview", "interview questions", "cheatsheet", "roadmap",
+    "awesome list", "curated list", "resources list",
+    "game studio", "pixel art", "minecraft clone",
+)
+# 工具形态判定：必须真的能「用」，而不是资料集合
+LLM_TOOL_MARKERS = (
+    "framework", "sdk", "api", "library", "toolkit", "runtime", "server",
+    "client", "engine", "platform", "harness", "gateway", "proxy", "cli",
+    "orchestration", "workflow", "editor", "playground", "sandbox",
+)
+
+
+def is_llm_tool(repo):
+    """判定「是否是大模型工具」。
+
+    三层过滤：
+      1. 必须沾大模型核心（llm / agent / mcp / 推理 / prompt…）
+      2. 必须排除邻域（图像、视频、音频、3D、游戏、笔记、自动化…）
+      3. 明确是「资料集合 / 教程 / 清单」的排除 ——
+         但不强制要求出现 framework/sdk 等工具词，
+         否则 opencode、ollama 这类描述极简的正经工具会被误杀。
+    """
+    nm = (repo.get("name") or "").lower()
+    ds = (repo.get("description") or "").lower()
+    topics = [t.lower() for t in (repo.get("topics") or [])]
+    blob = nm + " " + ds + " " + " ".join(topics)
+
+    if not any(k in blob for k in LLM_CORE_MARKERS):
+        return False, "不沾大模型核心"
+    if any(k in blob for k in LLM_ADJACENT_MARKERS):
+        return False, "邻域项目（图像/视频/音频/3D/游戏/清单等）"
+    # 只靠协议词（mcp / tool use）命中的不算大模型工具 ——
+    # MRNote 这类 AI 办公套件也支持 MCP，但它不是大模型工具。
+    # 要求名称或描述里有实质的大模型信号。
+    strong_core = ("llm", "large language model", "agent", "agentic", "inference",
+                   "openai", "anthropic", "claude", "gpt", "transformers",
+                   "vllm", "ollama", "rag", "prompt", "token", "embedding",
+                   "大模型", "智能体", "推理", "微调", "提示词", "模型")
+    if not any(k in nm + " " + ds for k in strong_core):
+        return False, "仅协议词命中，非大模型工具"
+    # 明确是清单/教程/资料集合的排除
+    list_markers = ("awesome list", "curated list", "resources list",
+                    "a list of", "collection of tools", "cheatsheet",
+                    "interview questions", "roadmap", "resources for",
+                    "学习笔记", "教程", "面试题", "学习路线", "资源汇总")
+    if any(k in blob for k in list_markers):
+        return False, "资料集合/教程，非工具"
+    return True, "大模型工具"
+
+
 def is_domain_only(repo, domain):
     """判定「是否沾 <domain> 这个领域」（不要求 Skill 形态）。
 
@@ -831,6 +908,72 @@ def is_domain_only(repo, domain):
             return True, "弱领域词命中且名称/topics 同向"
         return False, "仅描述顺带提到"
     return False, "与该领域无关"
+
+
+# 大模型工具专用分类
+# 顺序即优先级：越具体的分类越靠前，避免被泛化关键词抢走
+LLM_TAG_RULES = [
+    ("桌面 / 电脑操作 Agent", ["computer-use agent", "computer use agent",
+                              "desktop agent", "control your desktop",
+                              "voice + screen agent", "screen agent",
+                              "桌面", "电脑操作", "控制你的电脑",
+                              "openai alternative", "open-source alternative to openai",
+                              "native rust alternative", "alternative to openai"]),
+    ("Agent 框架", ["autonomous ai agents", "agent teams", "self-improving agent",
+                    "agent runtime", "agent framework", "agent harness"]),
+    ("MCP / 工具协议", ["model context protocol", "mcp server", "mcp client",
+                        "mcp toolkit", "mcp client", "mcp registry",
+                        "tool protocol", "tool server", "function calling",
+                        "tool use", "tool integration"]),
+    ("Skills / 技能包", ["agent skills", "agent-skills", "skill pack",
+                         "skills for", "slash command", "skills marketplace",
+                         "skill library", "claude skills", "plugin"]),
+    ("Agent 框架", ["agent framework", "agent harness", "agent orchestration",
+                    "multi-agent", "multi agent", "agent runtime", "agent platform",
+                    "coding agent", "coding-agent", "autonomous agent",
+                    "agent engineering", "agent-managed", "agentic skills",
+                    "agent memory", "agent infrastructure", "agent"]),
+    ("模型服务 / 运行时", ["inference engine", "inference server", "inference",
+                           "model serving", "llm server", "local llm",
+                           "runtime", "serving", "ollama", "vllm", "llama.cpp",
+                           "llama-cpp", "quantization", "model gateway",
+                           "api gateway", "model router", "provider agnostic",
+                           "deployment", "text generation", "diffusion library",
+                           "transformers", "model definition framework"]),
+    ("Prompt / 上下文工程", ["prompt engineering", "prompt management",
+                             "prompt library", "prompt store", "system prompt",
+                             "context engineering", "context management",
+                             "instructions", "prompt"]),
+    ("RAG / 知识", ["rag pipeline", "rag", "retrieval", "knowledge base",
+                    "vector database", "embedding", "document ai",
+                    "knowledge graph", "codebase graph", "knowledge infrastructure"]),
+    ("评测 / 可观测", ["evaluation", "benchmark", "observability", "tracing",
+                       "llm monitoring", "eval", "guardrail", "safety",
+                       "performance optimization"]),
+    ("多模型编排", ["multi-model", "multi model", "model-agnostic",
+                    "llm orchestration", "model orchestration", "orchestration",
+                    "agent orchestration"]),
+    ("开发工具 / SDK", ["sdk", "client library", "developer tool", "toolkit",
+                        "library for", "python package", "typescript sdk",
+                        "framework for building", "chat ui", "chat interface"]),
+    ("工作流 / 低代码", ["workflow", "low-code", "no-code", "drag and drop",
+                         "visual builder", "canvas", "automation platform",
+                         "workflow automation"]),
+]
+
+
+def guess_llm_tag(repo):
+    """大模型工具专用分类。"""
+    blob = " ".join([
+        repo.get("name", ""),
+        repo.get("description") or "",
+        " ".join(repo.get("topics") or []),
+    ]).lower()
+    for tag, keys in LLM_TAG_RULES:
+        for k in keys:
+            if k in blob:
+                return tag
+    return "大模型工具"
 
 
 def guess_domain_tag(repo):
@@ -955,6 +1098,9 @@ def main():
     ap.add_argument("--domain-skill", default="",
                     help="制作类主题筛选，如 ppt/poster/video/image/website/document/chart."
                          "要求仓库既沾这个领域，又是 Skill 形态")
+    ap.add_argument("--llm-tools", action="store_true",
+                    help="严格的大模型工具口径：必须沾大模型核心、排除邻域、"
+                         "且是可用的工具形态")
     ap.add_argument("--domain-only", default="",
                     help="只要求沾这个领域，不要求 Skill 形态。"
                          "用于「最火的音频制作项目」这类需求")
@@ -1113,6 +1259,8 @@ def main():
                 ok, why = is_domain_skill(r, domain)
             elif domain_only:
                 ok, why = is_domain_only(r, domain_only)
+            elif args.llm_tools:
+                ok, why = is_llm_tool(r)
             else:
                 ok, why = classify(r, args.scope, langs, must)
             if ok:
@@ -1146,11 +1294,12 @@ def main():
             "lang": r["language"],
             "desc_en": r["description"],
             "desc": descs[i] if i < len(descs) else "",
-            "tag": (guess_domain_tag(r) if (args.domain_skill or args.domain_only)
+            "tag": (guess_llm_tag(r) if args.llm_tools
+                    else (guess_domain_tag(r) if (args.domain_skill or args.domain_only)
                     else (guess_lib_tag(r) if args.scope == "library"
                     else (guess_tech_tag(r) if theme_mode == "tech"
                           else (guess_agent_tag(r) if (must and theme_mode == "agent")
-                                else guess_tag(r))))),
+                                else guess_tag(r)))))),
             "home": r["homepage"],
             "created": r["created_at"],
             "topics": r["topics"],
