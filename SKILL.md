@@ -122,7 +122,7 @@ python render_poster.py --data <数据快照.json> --template c \
 
 ## 品牌标识
 
-**默认显示「大象AI Lab」标识**，位于左上角，形状为几何抽象象头（对称大耳 + 象鼻 + 象牙 + 镂空双眼）
+**默认显示「刘大象Lab」标识**，位于左上角，形状为几何抽象象头（对称大耳 + 象鼻 + 象牙 + 镂空双眼）
 + 字标。标识采用 `currentColor`，自动跟随各模板主色适配。
 
 - 素材：`assets/logo.svg`（含 path 源码，可直接内联）
@@ -136,7 +136,7 @@ python render_poster.py --data <数据快照.json> --template c \
 **Logo 位置各模板不同**（已固化，不要改）：
 - 模板 A：右上角，与终端窗口控件同行
 - 模板 B：左上角刊头，与「GITHUB ·」并置
-- 模板 C：左上角品牌行，「大象AI Lab」与「GITHUB ·」之间有竖线分隔
+- 模板 C：左上角品牌行，「刘大象Lab」与「GITHUB ·」之间有竖线分隔
 
 ## 技术要点（这些是踩过坑的，别改回去）
 
