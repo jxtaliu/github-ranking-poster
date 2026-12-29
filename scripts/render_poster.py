@@ -53,7 +53,7 @@ def logo_html(size=28, color="currentColor", mark_only=False):
     return (f'<svg viewBox="0 0 64 64" width="{size}" height="{size}" fill="none" '
             f'style="display:block;flex:0 0 auto">'
             f'<g fill="{color}">{paths}</g></svg>'
-            f'<span class="wmark">大象<span class="ai">AI</span> Lab</span>')
+            f'<span class="wmark">大象<span class="hi">AI</span> Lab</span>')
 
 # ---------------- 渲染器发现 ----------------
 CANDIDATES = [
@@ -215,8 +215,8 @@ body::before{{content:"";position:absolute;inset:0;pointer-events:none;backgroun
 .d1{{background:#ff5f57}}.d2{{background:#febc2e}}.d3{{background:#28c840}}
 .path{{margin-left:10px;font-family:Consolas,"Courier New",monospace;font-size:13px;color:rgba(232,240,234,.34)}}
 .brandmark{{margin-left:auto;display:flex;align-items:center;gap:8px;color:#38bd94}}
-.wmark{{font-size:15px;font-weight:700;letter-spacing:.3px;color:rgba(232,240,234,.86);white-space:nowrap}}
-.wmark .ai{{opacity:.55;font-weight:600;margin:0 1px}}
+.wmark{{font-size:16px;font-weight:700;letter-spacing:.8px;color:rgba(232,240,234,.92);white-space:nowrap}}
+.wmark .hi{{color:#5ad3a8;font-weight:800;letter-spacing:1.2px}}
 .path b{{color:#38bd94;font-weight:600}}
 .eyebrow{{display:flex;justify-content:space-between;align-items:baseline;margin-top:34px;padding-bottom:13px;border-bottom:1px solid rgba(232,240,234,.13)}}
 .eyebrow .l{{font-size:15px;letter-spacing:3.4px;color:rgba(232,240,234,.5);font-weight:500}}
@@ -273,8 +273,8 @@ body::before{{content:"";position:absolute;inset:0;pointer-events:none;opacity:.
 .mh-l{{font-size:15px;letter-spacing:4.5px;color:#6b5f4e;font-weight:600}}
 .mh-l b{{color:#b0342a;font-weight:700}}
 .brandmark{{display:flex;align-items:center;gap:9px}}
-.brandmark .wmark{{font-size:16px;font-weight:700;letter-spacing:.2px;color:#1c1813;white-space:nowrap}}
-.brandmark .wmark .ai{{opacity:.5;font-weight:600;margin:0 1px}}
+.brandmark .wmark{{font-size:17px;font-weight:700;letter-spacing:.8px;color:#241f19;white-space:nowrap}}
+.brandmark .wmark .hi{{color:#b0342a;font-weight:800;letter-spacing:1.2px}}
 .mh-l.brandmark{{gap:14px;letter-spacing:4.5px}}
 .mh-l.brandmark .wmark{{letter-spacing:.2px;padding-right:2px}}
 .mh-r{{font-size:13px;letter-spacing:3px;color:#6b5f4e;border:1px solid rgba(36,31,25,.3);padding:5px 13px;border-radius:2px}}
@@ -378,8 +378,8 @@ body{{background:radial-gradient(1100px 620px at 14% -6%,rgba(99,102,241,.36),tr
 .brand{{display:flex;align-items:center;gap:10px;font-size:14px;letter-spacing:2.6px;color:rgba(238,242,255,.62);font-weight:600}}
 .brand .sq{{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#818cf8,#22d3ee);box-shadow:0 0 18px rgba(129,140,248,.55)}}
 .brandmark{{display:flex;align-items:center;gap:9px;color:#a5b4fc}}
-.brandmark .wmark{{font-size:15px;font-weight:700;letter-spacing:.3px;color:#fff;white-space:nowrap}}
-.brandmark .wmark .ai{{opacity:.55;font-weight:600;margin:0 1px}}
+.brandmark .wmark{{font-size:16px;font-weight:700;letter-spacing:.6px;color:rgba(255,255,255,.94);white-space:nowrap}}
+.brandmark .wmark .hi{{color:#a5b4fc;font-weight:800;letter-spacing:1px}}
 .brandmark .btxt{{padding-left:9px;border-left:1px solid rgba(238,242,255,.2)}}
 .tag{{font-size:12px;letter-spacing:2.4px;color:#a5b4fc;border:1px solid rgba(165,180,252,.42);border-radius:999px;padding:5px 14px}}
 h1{{margin-top:26px;font-size:{int(W*0.0685)}px;line-height:1.1;font-weight:800;letter-spacing:-1.5px;color:#fff;text-shadow:0 4px 30px rgba(0,0,0,.3)}}
@@ -530,7 +530,7 @@ def main():
                          "自动设定字段与标签；--value-* 可再逐项覆盖")
     ap.add_argument("--footer-right", default="", help="页脚右侧")
     ap.add_argument("--slug", default="top-10", help="模板 A 路径显示")
-    ap.add_argument("--brand", default="大象AI Lab", help="品牌名，留空则不显示")
+    ap.add_argument("--brand", default="刘大象Lab", help="品牌名，留空则不显示")
     ap.add_argument("--no-brand", action="store_true", help="不显示品牌标识")
     ap.add_argument("--logo-size", type=int, default=30, help="Logo 图形标尺寸(px)")
     args = ap.parse_args()
@@ -589,19 +589,21 @@ def main():
     if not args.no_brand and args.brand:
         brand = logo_html(size=args.logo_size)
         if brand:
-            # 字标文案：把 "大象AI Lab" 拆成 大象 / AI / Lab 三段做层级
+            # 字标文案：品牌名拆成 主体 / 强调段 / 后缀 三段。
+            # 强调段优先取「大象」（如「刘大象Lab」），其次取「AI」（如「大象AI Lab」），
+            # 都没有就整名平铺。强调段用实心主色（.hi），不再靠降透明度——
+            # 中文字符降透明度会发灰、几乎看不清。
             b = args.brand
-            if "AI" in b:
+            default_mark = '<span class="wmark">大象<span class="hi">AI</span> Lab</span>'
+            if "大象" in b:
+                pre, post = b.split("大象", 1)
+                mark = f'{esc(pre)}<span class="hi">大象</span>{esc(post)}'
+            elif "AI" in b:
                 pre, post = b.split("AI", 1)
-                brand = brand.replace(
-                    '<span class="wmark">大象<span class="ai">AI</span> Lab</span>',
-                    f'<span class="wmark">{esc(pre)}<span class="ai">AI</span>{esc(post)}</span>'
-                )
+                mark = f'{esc(pre)}<span class="hi">AI</span>{esc(post)}'
             else:
-                brand = brand.replace(
-                    '<span class="wmark">大象<span class="ai">AI</span> Lab</span>',
-                    f'<span class="wmark">{esc(b)}</span>'
-                )
+                mark = esc(b)
+            brand = brand.replace(default_mark, f'<span class="wmark">{mark}</span>')
 
     html = TEMPLATES[args.template](items, meta, args.width, args.height, brand)
 
