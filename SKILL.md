@@ -474,6 +474,33 @@ topic 泛化会让大量无关项目混进来。实测 cleanyourtv（Android TV 
 | ② 5 分钟能用 | 我装得上吗？要多折腾？ | 一行安装命令、上手第一手（+ 输出说明）、适合谁 / 不适合谁 |
 | ③ 敢不敢用 | 它还活着吗？能商用吗？ | 数据条（★ / 合并 PR / 许可证 / 最后更新）、仓库链接 |
 
+### 从榜单快照一键生成骨架
+
+批量出卡时不用手工整理数据：`scripts/make_cards_data.py` 读榜单的数据快照，
+自动填好能自动填的字段，留待人工（或 LLM）补的字段统一打上 `【待补】` 前缀。
+
+```bash
+# 只用快照里的数据（离线也能跑）
+python scripts/make_cards_data.py --snapshot output/<日期>-<主题>-数据快照.json --out cards.json
+
+# 顺带探测目录结构、读 README 抽安装命令与用法（需要 token）
+python scripts/make_cards_data.py --snapshot ... --out cards.json --probe --fetch-install
+```
+
+| 自动填 | 留待人工补 |
+|---|---|
+| 编号 / 项目名 / owner / 仓库链接 | 一句话定位（≤24 字，带用户角色） |
+| 形态徽标（按目录与 topics 推断） | 它替你做什么（3 条） |
+| 适配平台（Claude Code / Codex / Cursor…） | 适合谁 / 不适合谁 |
+| 关键词（topics 去噪后，不足用描述补齐） | 上手第一手 + 输出说明 |
+| 数据条：★ / 合并 PR / 许可证 / 最后更新 | |
+| 安装命令与用法（`--fetch-install` 时从 README 抽取） | |
+
+抽取安装命令会跳过 `npm ci` / `npm run build` 这类开发脚本，抽取用例会跳过
+输出/测试结果块（`expected {...}`、`PASS` 等），避免抽到无关内容。
+
+回归测试：`python tests/test_cards_data.py`（32 项，不联网）。
+
 ### 用法
 
 ```bash

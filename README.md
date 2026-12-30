@@ -312,7 +312,17 @@ python scripts/render_card.py --data cards.json --outdir output/cards
 - **画布同为 1080x1440**（输出 2160x2880），可与榜单长图无缝拼接
 - 卡片按用户决策路径分三层：3 秒看懂（是什么）→ 5 分钟能用（怎么装）→ 敢不敢用（数据/许可证）
 
-字段说明与示例见 SKILL.md「单项目介绍卡」一节，测试：`python tests/test_card.py`。
+批量出卡时先用 `make_cards_data.py` 从榜单数据快照生成骨架，
+自动填好编号 / 形态 / 关键词 / 数据条 / 许可证 / 安装命令，
+需要人工补的字段统一打上 `【待补】` 前缀：
+
+```bash
+python scripts/make_cards_data.py --snapshot output/<日期>-<主题>-数据快照.json --out cards.json
+python scripts/make_cards_data.py --snapshot ... --out cards.json --probe --fetch-install
+```
+
+字段说明与示例见 SKILL.md「单项目介绍卡」一节，
+测试：`python tests/test_card.py`、`python tests/test_cards_data.py`。
 
 ## 分类标签
 
