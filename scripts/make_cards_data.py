@@ -61,20 +61,21 @@ def api_get(path, token, timeout=40):
                "User-Agent": "github-ranking-poster"}
     if token:
         headers["Authorization"] = "Bearer " + token
-    for i in range(4):
+    for i in range(7):
         try:
             req = urllib.request.Request("https://api.github.com" + path, headers=headers)
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
             if e.code in (403, 429):
-                time.sleep(15)
+                time.sleep(12)
                 continue
             if e.code == 404:
                 return None
             time.sleep(2)
         except Exception:
-            time.sleep(2)
+            # 对端偶发重置连接（并发高时更明显）：退避后重试
+            time.sleep(3 + i)
     return None
 
 
@@ -106,10 +107,23 @@ def pick_install(blocks):
         if not lines:
             continue
         if any(INSTALL_RE.search(l) for l in lines):
-            # 去掉纯注释行，最多 6 行
-            keep = [l for l in lines if not l.strip().startswith(("#", "//"))][:6]
+            # 去掉纯注释行与散文行（破折号说明、超长行），最多 6 行
+            keep = []
+            for l in lines:
+                t = l.strip()
+                if t.startswith(("#", "//")):
+                    continue
+                # 行尾的散文说明用破折号分隔，命令只取前半段
+                for sep in ("—", "–"):
+                    if sep in t:
+                        t = t.split(sep)[0].strip()
+                if not t:
+                    continue
+                if len(t) > 200:             # 极端长句截断，避免卡片排版被撑爆
+                    t = t[:200]
+                keep.append(t)
             if keep:
-                return "\n".join(keep)
+                return "\n".join(keep[:6])
     return ""
 
 
@@ -142,10 +156,17 @@ def pick_usage(blocks, install):
 
 # ---------------- 形态 / 适配平台推断 ----------------
 def infer_form(entries, topics):
+    """推断形态徽标。复合形态（SKILL + CLI）优先。"""
     names = set(entries)
     tp = set(topics or [])
-    if "SKILL.md" in names or "skills" in names or ".claude-plugin" in names:
-        return "SKILL"
+    is_skill = "SKILL.md" in names or "skills" in names
+    is_plugin = ".claude-plugin" in names
+    has_cli = bool({"cli", "terminal", "command-line"} & tp) or bool(
+        {"bin", "cli.py", "cmd", "cli"} & names)
+    if is_skill:
+        return "SKILL + CLI" if has_cli else "SKILL"
+    if is_plugin:
+        return "SKILL 插件"
     if "pyproject.toml" in names or "setup.py" in names:
         return "Python 包"
     if "package.json" in names:
@@ -156,29 +177,47 @@ def infer_form(entries, topics):
         return "Go 库"
     if "docker-compose.yml" in names or "Dockerfile" in names:
         return "自托管服务"
-    if "cli" in tp or "terminal" in tp or "command-line" in tp:
+    if has_cli:
         return "CLI"
     if "web" in tp or "website" in tp:
         return "Web 应用"
     return "开源项目"
 
 
-def infer_hosts(entries, topics):
+PLATFORM_KEYS = [
+    ("Claude Code", ("claude code", "claude-code", "claude_code")),
+    ("Codex", ("codex",)),
+    ("Cursor", ("cursor",)),
+    ("Copilot", ("copilot",)),
+    ("Antigravity", ("antigravity",)),
+    ("Windsurf", ("windsurf",)),
+    ("Factory", ("factory droid", "factory")),
+]
+
+
+def infer_hosts(entries, topics, readme=""):
+    """推断适配平台：目录 / topics / README 里提到的都算。"""
     names = set(entries)
     tp = set(topics or [])
+    low = (readme or "").lower()
     hosts = []
-    if "SKILL.md" in names or "skills" in names or ".claude-plugin" in names or "claude-code" in tp:
-        hosts.append("Claude Code")
-    if "codex" in tp or ".codex" in names:
-        hosts.append("Codex")
-    if "cursor" in tp or ".cursor" in names:
-        hosts.append("Cursor")
-    if "copilot" in tp or ".copilot" in names:
-        hosts.append("Copilot")
-    if "antigravity" in tp or ".antigravity" in names:
-        hosts.append("Antigravity")
-    if "windsurf" in tp or ".windsurf" in names:
-        hosts.append("Windsurf")
+    for label, keys in PLATFORM_KEYS:
+        hit = any(k in low for k in keys)
+        if not hit:
+            if label == "Claude Code":
+                hit = bool({"SKILL.md", "skills", ".claude-plugin"} & names) or "claude-code" in tp
+            elif label == "Codex":
+                hit = "codex" in tp or ".codex" in names
+            elif label == "Cursor":
+                hit = "cursor" in tp or ".cursor" in names
+            elif label == "Copilot":
+                hit = "copilot" in tp or ".copilot" in names
+            elif label == "Antigravity":
+                hit = "antigravity" in tp or ".antigravity" in names
+            elif label == "Windsurf":
+                hit = "windsurf" in tp or ".windsurf" in names
+        if hit:
+            hosts.append(label)
     return hosts[:4]
 
 
@@ -210,27 +249,28 @@ def build(snapshot, token, probe, fetch_install, workers):
         entries = []
         install = usage = ""
         meta = None
+        text = ""
         if probe or fetch_install:
             meta = api_get("/repos/%s" % it["repo"], token)
             if meta:
                 entries = root_entries(it["repo"], token)
-        if fetch_install:
             text = readme_text(it["repo"], token)
+        if fetch_install:
             blocks = code_blocks(text)
             install = pick_install(blocks)
             usage = pick_usage(blocks, install)
-        return it, entries, install, usage, meta
+        return it, entries, install, usage, meta, text
 
     enriched = []
     if probe or fetch_install:
         with cf.ThreadPoolExecutor(max_workers=workers) as ex:
-            for it, entries, install, usage, meta in ex.map(enrich, items):
-                enriched.append((it, entries, install, usage, meta))
+            for it, entries, install, usage, meta, text in ex.map(enrich, items):
+                enriched.append((it, entries, install, usage, meta, text))
     else:
-        enriched = [(it, [], "", "", None) for it in items]
+        enriched = [(it, [], "", "", None, "") for it in items]
 
     cards = []
-    for it, entries, install, usage, meta in enriched:
+    for it, entries, install, usage, meta, text in enriched:
         if meta:
             # 顺带刷新可能已过期的数值
             it = dict(it)
@@ -242,7 +282,7 @@ def build(snapshot, token, probe, fetch_install, workers):
             it["topics"] = meta.get("topics") or it.get("topics") or []
         topics = it.get("topics") or []
         form = infer_form(entries, topics)
-        hosts = infer_hosts(entries, topics)
+        hosts = infer_hosts(entries, topics, text)
         stats = []
         if it.get("stars") is not None:
             stats.append({"v": "{:,}".format(it["stars"]), "k": "STAR"})
@@ -274,6 +314,9 @@ def build(snapshot, token, probe, fetch_install, workers):
             "stats": stats,
             "foot_left": "github.com/" + it.get("repo", ""),
             "foot_right": "数据快照 " + stamp,
+            # 供 fill_card_text.py 使用的上下文（渲染时忽略）
+            "_desc_en": it.get("desc_en") or it.get("desc") or "",
+            "_repo": it.get("repo", ""),
         })
     return cards
 
@@ -284,12 +327,17 @@ def main():
     ap.add_argument("--out", default="cards.json", help="输出 cards.json")
     ap.add_argument("--probe", action="store_true", help="探测仓库目录以推断形态与适配平台")
     ap.add_argument("--fetch-install", action="store_true", help="读 README 抽取安装命令与用法")
-    ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--workers", type=int, default=3)
     args = ap.parse_args()
 
     with open(args.snapshot, encoding="utf-8") as f:
         snapshot = json.load(f)
     token = get_token()
+    if not token:
+        print("! 未取到 GitHub 凭据，--probe/--fetch-install 会全部失败"
+              "（可设置 GITHUB_TOKEN 或 gh auth login）", file=sys.stderr)
+    else:
+        print("· token 是否可用:", (token[:6] + "…"), file=sys.stderr)
     cards = build(snapshot, token, args.probe, args.fetch_install, args.workers)
     with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         json.dump(cards, f, ensure_ascii=False, indent=2)

@@ -322,7 +322,16 @@ python scripts/make_cards_data.py --snapshot ... --out cards.json --probe --fetc
 ```
 
 字段说明与示例见 SKILL.md「单项目介绍卡」一节，
-测试：`python tests/test_card.py`、`python tests/test_cards_data.py`。
+骨架里待补的中文文案可以批量生成初稿（`llm` / `prompts` / `merge` 三种模式，
+不绑定具体模型服务）：
+
+```bash
+python scripts/fill_card_text.py --cards cards.json --out prompts.md --backend prompts --readme
+python scripts/fill_card_text.py --cards cards.json --responses responses.json \
+    --out cards_filled.json --backend merge
+```
+
+测试：`python tests/test_card.py`、`python tests/test_cards_data.py`、`python tests/test_fill_card_text.py`。
 
 ## 分类标签
 

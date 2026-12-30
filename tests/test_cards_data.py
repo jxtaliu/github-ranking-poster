@@ -112,6 +112,30 @@ def test_infer():
     check("推断出 Codex", "Codex" in hosts, str(hosts))
 
 
+def test_new_behaviours():
+    print("\n[6] 改进后的行为")
+    import make_cards_data as M
+    # 复合形态：skills/ + CLI 线索
+    check("skills/ + cli topic -> SKILL + CLI",
+          M.infer_form(["skills", "README.md"], ["cli"]) == "SKILL + CLI")
+    check("SKILL.md + bin/ -> SKILL + CLI",
+          M.infer_form(["SKILL.md", "bin"], []) == "SKILL + CLI")
+    check("仅 .claude-plugin -> SKILL 插件",
+          M.infer_form([".claude-plugin", "README.md"], []) == "SKILL 插件")
+    # 适配平台：README 提到也算
+    hosts = M.infer_hosts(["skills"], [], "Works with Claude Code and Cursor and Codex")
+    check("README 提到 Codex", "Codex" in hosts, str(hosts))
+    check("README 提到 Cursor", "Cursor" in hosts, str(hosts))
+    # 安装命令：破折号后的散文要截掉
+    got = M.pick_install(["npm install -g popost && popost install — help me install Popost"])
+    check("截掉破折号后的散文", got.strip() == "npm install -g popost && popost install", got)
+    got2 = M.pick_install(["git clone --depth 1 https://github.com/x/y.git ~/.claude/skills/y"])
+    check("长命令不被误删", got2.startswith("git clone"), got2[:50])
+    # 关键词不足时用描述补齐
+    kws = M.pick_keywords(["agent-skills"], "A demo tool for reviewing pull requests and code")
+    check("关键词补齐到 3 个", len(kws) == 3, str(kws))
+
+
 def main():
     print("卡片数据骨架生成器测试")
     if test_import():
@@ -119,6 +143,7 @@ def main():
         test_install_pick()
         test_usage_pick()
         test_infer()
+        test_new_behaviours()
     failed = [r for r in _results if not r[1]]
     print(f"\n{'=' * 46}\n通过 {len(_results) - len(failed)}/{len(_results)}")
     if failed:
