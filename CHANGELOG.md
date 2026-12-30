@@ -9,6 +9,12 @@
 ## [Unreleased]
 
 ### 新增
+- **卡片骨架生成器** `scripts/make_cards_data.py`：从榜单数据快照一键生成
+  单项目介绍卡的数据骨架——自动填编号 / 形态 / 适配平台 / 关键词 /
+  数据条（★、合并 PR、许可证、最后更新）/ 仓库链接，
+  `--probe --fetch-install` 时还会探测目录结构、从 README 抽取安装命令与用法；
+  需要人工补写的字段统一打上 `【待补】` 前缀。
+  新增回归测试 `tests/test_cards_data.py`（32 项，不联网）。
 - **活跃度榜单**：「本月最活跃的 N 个 AI Agent 工具」这类需求不再按 Star 排序，
   改按**本月社区贡献规模**排序。
   - 新增 `scripts/fetch_activity_data.py`：按 14 个 Agent 生态主题抓候选池
