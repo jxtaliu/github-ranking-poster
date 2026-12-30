@@ -458,6 +458,53 @@ topic 泛化会让大量无关项目混进来。实测 cleanyourtv（Android TV 
 **判定规则**：名称 + 描述必须命中 Agent 核心词（不看 topics），
 才算属于 Agent 生态 —— `AGENT_NAME_DESC_PAT`。
 
+## 单项目介绍卡
+
+榜单给的是"谁最热"，介绍卡给的是"这东西我该不该用"。两者配套使用。
+
+`scripts/render_card.py` 生成单项目介绍卡，**三套配色与三个主模板一一对应**
+（dark→模板 A、cream→模板 B、indigo→模板 C），画布同为 **1080x1440**（输出 2160x2880），
+因此可以与榜单长图无缝拼接。
+
+### 卡片的三个层次（按用户决策路径）
+
+| 层 | 回答 | 字段 |
+|---|---|---|
+| ① 3 秒看懂 | 这是啥？跟我有关吗？ | 编号徽标、形态徽标、一句话定位、3 个能力关键词、它替你做什么 |
+| ② 5 分钟能用 | 我装得上吗？要多折腾？ | 一行安装命令、上手第一手（+ 输出说明）、适合谁 / 不适合谁 |
+| ③ 敢不敢用 | 它还活着吗？能商用吗？ | 数据条（★ / 合并 PR / 许可证 / 最后更新）、仓库链接 |
+
+### 用法
+
+```bash
+python scripts/render_card.py --data cards.json --outdir output/cards
+python scripts/render_card.py --data cards.json --outdir output/cards --themes dark
+```
+
+`cards.json` 是一个列表，每项：
+
+```json
+{
+  "rank": 1, "name": "demo-skill", "owner": "someone", "title": "demo-skill",
+  "form": "SKILL", "hosts": ["Claude Code", "Codex"],
+  "positioning": "一句话说明它替用户做什么",
+  "keywords": ["关键词一", "关键词二"],
+  "capabilities": [{"t": "能力一", "d": "说明一"}],
+  "install": "npx skills add someone/demo-skill",
+  "usage": "/demo   # 触发",
+  "usage_note": "输出：一份结果。",
+  "fit_for": ["适合的人"], "not_for": ["不适合的人"],
+  "stats": [{"v": "1.2k", "k": "STAR"}, {"v": "MIT", "k": "许可证"}],
+  "foot_left": "github.com/someone/demo-skill",
+  "foot_right": "数据快照 2026-12-30"
+}
+```
+
+> 文案建议：定位句 ≤ 24 字并带上用户角色；"不适合谁"写得越具体越有用；
+> 安装命令直接抄 README 原文，不要自己编。
+
+回归测试：`python tests/test_card.py`（27 项，不联网；有浏览器时额外校验 PNG 尺寸）。
+
 ## 输出目录结构
 
 ```
