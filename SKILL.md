@@ -499,7 +499,28 @@ python scripts/make_cards_data.py --snapshot ... --out cards.json --probe --fetc
 抽取安装命令会跳过 `npm ci` / `npm run build` 这类开发脚本，抽取用例会跳过
 输出/测试结果块（`expected {...}`、`PASS` 等），避免抽到无关内容。
 
-回归测试：`python tests/test_cards_data.py`（32 项，不联网）。
+### 批量补写中文文案
+
+骨架里 `【待补】` 的字段可以批量生成初稿。`scripts/fill_card_text.py` 提供三种模式，
+不绑定任何一家模型服务：
+
+```bash
+# ① 直接调 OpenAI 兼容接口（凭据取 OPENAI_API_KEY）
+python scripts/fill_card_text.py --cards cards.json --out cards_filled.json --backend llm \
+    --base-url https://api.example.com/v1 --model your-model --readme
+
+# ② 导出待填提示词，拿去任意 LLM / 对话里跑
+python scripts/fill_card_text.py --cards cards.json --out prompts.md --backend prompts --readme
+#    把 LLM 返回的 JSON 存成 responses.json，然后：
+python scripts/fill_card_text.py --cards cards.json --responses responses.json \
+    --out cards_filled.json --backend merge
+```
+
+提示词里会带上项目自述、README 摘要、形态、适配平台、关键词与安装命令，
+并要求模型只输出 JSON（定位句 / 能力 3 条 / 适合谁 / 不适合谁 / 上手示例 / 输出说明）。
+合并时会**校验字段、只覆盖仍是 `【待补】` 的位置**，不碰已经写好的文案。
+
+回归测试：`python tests/test_cards_data.py`（40 项，不联网）、`python tests/test_fill_card_text.py`（22 项，不联网）。
 
 ### 用法
 

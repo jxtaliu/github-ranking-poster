@@ -9,7 +9,11 @@
 ## [Unreleased]
 
 ### 新增
-- **卡片骨架生成器** `scripts/make_cards_data.py`：从榜单数据快照一键生成
+- **文案补写脚本** `scripts/fill_card_text.py`：把骨架里 `【待补】` 的字段批量生成初稿。
+  三种模式且不绑定模型服务：`llm`（OpenAI 兼容接口）/ `prompts`（导出提示词给任意 LLM 跑）/
+  `merge`（校验并回填，只覆盖待补字段）。新增回归测试 `tests/test_fill_card_text.py`（22 项）。
+- **卡片骨架生成器** `scripts/make_cards_data.py`（本轮增强：形态识别复合形态如
+  `SKILL + CLI`、适配平台读 README、安装命令剔除行尾散文、API 调用加强重试、附带 `_desc_en` 上下文）：从榜单数据快照一键生成
   单项目介绍卡的数据骨架——自动填编号 / 形态 / 适配平台 / 关键词 /
   数据条（★、合并 PR、许可证、最后更新）/ 仓库链接，
   `--probe --fetch-install` 时还会探测目录结构、从 README 抽取安装命令与用法；
